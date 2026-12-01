@@ -116,6 +116,25 @@ where
     Ok(writer.into_inner())
 }
 
+/// `Preview/PrvText.txt` 에 쓸 바이트. 보조 엔트리가 없으면 None(호출자가
+/// 자리표시자 상수를 쓴다). 엔트리가 예전 판 잔재(지금 본문과 맞지 않음)면
+/// 본문에서 다시 만든 발췌를 UTF-8 로 돌려준다.
+fn hwpx_preview_text(doc: &Document) -> Option<Vec<u8>> {
+    use crate::model::document::{body_text_signature, preview_text_is_current};
+
+    let stored = doc.hwpx_aux_entry("Preview/PrvText.txt")?;
+    let text = std::str::from_utf8(stored).unwrap_or("");
+    if preview_text_is_current(text, &body_text_signature(doc)) {
+        return Some(stored.to_vec());
+    }
+    let rebuilt = super::cfb_writer::build_preview_text(doc);
+    if rebuilt.trim().is_empty() {
+        // 본문이 비었다: 예전 판 잔재 대신 자리표시자를 쓴다(호출자 fallback).
+        return None;
+    }
+    Some(rebuilt.into_bytes())
+}
+
 fn serialize_hwpx_into<W: std::io::Write + std::io::Seek, S: crate::storage::Storage>(
     doc: &Document,
     mut z: HwpxZipWriter<W>,
@@ -202,10 +221,12 @@ where
     // 5. Preview/PrvText.txt + Preview/PrvImage.png — 원본 보존 우선.
     //    하드코딩 상수는 빈/placeholder 미리보기라 원본 썸네일·미리보기 텍스트를
     //    잃는다. 보조 엔트리가 있으면 원본을 그대로 출력한다.
+    //    단, 보조 엔트리가 예전 판 잔재(지금 본문과 맞지 않음)면 본문에서 다시
+    //    만든다 — 가린 뒤 저장한 HWPX 미리보기에 고치기 전 번호가 남는
+    //    개인정보 유출을 막는다(HWP 쪽 supplement_preview 와 같은 규칙).
     z.write_deflated(
         "Preview/PrvText.txt",
-        doc.hwpx_aux_entry("Preview/PrvText.txt")
-            .unwrap_or(PRV_TEXT),
+        &hwpx_preview_text(doc).unwrap_or_else(|| PRV_TEXT.to_vec()),
     )?;
     z.write_deflated(
         "Preview/PrvImage.png",

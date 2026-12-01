@@ -492,6 +492,11 @@ where
             )
             .map_err(storage_error)?;
     }
+    // HWPX→HWP 변환 계약 스트림의 /PrvText(파싱 당시 미리보기)와 위에서 정한
+    // preview 가 겹치면 하나로 합친다. 예전 판 잔재(지금 본문과 맞지 않음)는
+    // 버리고 본문에서 다시 만든 쪽을 쓰고, 맞으면 원본 계약 스트림을 그대로
+    // 두어 오늘 출력과 바이트를 맞춘다.
+    let preview = reconcile_contract_preview_text(doc, preview, &mut extra_streams);
     let bytes = write_hwp_cfb_with_storage(
         &header_bytes,
         &doc_info_bytes,
@@ -515,35 +520,90 @@ where
 
 /// PrvText 가 비었거나 placeholder 면 본문 텍스트로 채운다.
 ///
-/// 원본 미리보기가 실재하면 그대로 둔다 (라운드트립 보존).
+/// 원본 미리보기가 **지금 본문과 맞으면**(본문 앞부분의 파생물) 그대로 둔다
+/// (라운드트립 보존). 본문을 고친 뒤 저장하는데 예전 판 미리보기가 남아
+/// 있으면(맞지 않으면) 본문에서 다시 만든다 — 한컴 저작 앱이 저장할 때마다
+/// 미리보기를 다시 만드는 것과 같고, 고치기 전 번호가 PrvText 에 잔류하는
+/// 개인정보 유출을 막는다.
 fn supplement_preview(doc: &Document) -> Option<Preview> {
-    let has_real_text = doc
-        .preview
-        .as_ref()
-        .and_then(|p| p.text.as_ref())
-        .map(|t| !t.trim().is_empty())
-        .unwrap_or(false);
+    use crate::model::document::{body_text_signature, preview_text_is_current};
 
-    if has_real_text {
+    let image = doc.preview.as_ref().and_then(|p| p.image.clone());
+    let stored = doc.preview.as_ref().and_then(|p| p.text.clone());
+    let has_real_text = stored.as_deref().is_some_and(|t| !t.trim().is_empty());
+    if has_real_text
+        && preview_text_is_current(stored.as_deref().unwrap_or(""), &body_text_signature(doc))
+    {
         return doc.preview.clone();
     }
 
+    // 여기부터는 실재 미리보기가 없거나 예전 판 잔재다. 본문에서 다시 만든다.
     let text = build_preview_text(doc);
     if text.trim().is_empty() {
+        // 본문이 비었다: 원본 유지는 예전 판 잔재를 살리는 셈이라 글자는 버린다.
+        if has_real_text {
+            return Some(Preview { image, text: None });
+        }
         return doc.preview.clone();
     }
 
     Some(Preview {
-        image: doc.preview.as_ref().and_then(|p| p.image.clone()),
+        image,
         text: Some(text),
     })
+}
+
+/// HWPX→HWP 변환 계약 스트림(`/PrvText`, 파싱 당시 미리보기)과
+/// [`supplement_preview`] 가 정한 미리보기가 겹치면 하나로 합친다.
+///
+/// - 계약 스트림이 예전 판 잔재(지금 본문과 맞지 않음)면 버린다. 본문에서
+///   다시 만든 preview 글자가 권위 있고, 둘을 같이 쓰면 CFB 에 같은 이름
+///   스트림이 두 개 생긴다.
+/// - 계약 스트림이 지금 본문과 맞으면 원본을 그대로 두고 preview 글자를
+///   비운다(오늘 출력과 바이트 동일 — 읽는 쪽이 보는 값은 그대로다).
+/// - 둘 다 없거나 placeholder 수준이면 손대지 않는다.
+fn reconcile_contract_preview_text(
+    doc: &Document,
+    preview: Option<Preview>,
+    extra_streams: &mut Vec<(String, Vec<u8>)>,
+) -> Option<Preview> {
+    use crate::model::document::{body_text_signature, preview_text_is_current};
+
+    let pos = extra_streams.iter().position(|(p, _)| p == "/PrvText");
+    let Some(pos) = pos else { return preview };
+    let stored = decode_utf16le(&extra_streams[pos].1);
+    if preview_text_is_current(&stored, &body_text_signature(doc)) {
+        // 원본 계약 스트림이 최신이면 그것을 쓰고 preview 글자는 비운다.
+        let mut preview = preview;
+        if let Some(p) = preview.as_mut() {
+            p.text = None;
+        }
+        preview
+    } else {
+        // 예전 판 잔재는 버린다. preview(본문 재생성)가 /PrvText 를 맡는다.
+        // 본문이 비어 preview 글자마저 없으면 잔재만 사라진다.
+        extra_streams.remove(pos);
+        preview
+    }
+}
+
+/// UTF-16LE 바이트를 글자로 푼다 (계약 스트림 /PrvText 대조용, 깨진 끝은 떨군다).
+fn decode_utf16le(bytes: &[u8]) -> String {
+    let units: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    String::from_utf16_lossy(&units)
 }
 
 /// 본문 문단에서 미리보기 텍스트를 만든다.
 ///
 /// 한컴은 앞부분 일부만 담는다 (shortcut.hwp 실측 2044B ≈ 1022자).
 /// 표/글상자 안 텍스트는 제외하고 본문 문단만 이어 붙인다.
-fn build_preview_text(doc: &Document) -> String {
+///
+/// HWPX 직렬화기(`serializer::hwpx`)도 예전 판 잔재 미리보기를 다시 만들 때
+/// 같은 본문 발췌를 쓴다.
+pub(crate) fn build_preview_text(doc: &Document) -> String {
     const MAX_CHARS: usize = 1000;
 
     let mut out = String::new();

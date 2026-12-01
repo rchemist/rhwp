@@ -10,6 +10,7 @@ use rhwp::schema_registry::ENVELOPE_SCHEMA_VERSION;
 
 use super::runtime::{edit_output_format, edit_serialize, edit_verify_report, EditOutputFormat};
 use crate::{atomic_file, EXIT_OK, EXIT_RUNTIME, EXIT_USAGE};
+use rhwp::model::document::{body_text_signature, preview_text_is_current};
 
 // ─── [#3719 §6-11] 공개 전 정리 — edit redact / edit sanitize ───
 
@@ -537,39 +538,6 @@ fn sanitize_hwpx_metadata(entry: &mut Vec<u8>) -> Option<String> {
     rebuilt.push_str(&text[close..]);
     *entry = rebuilt.into_bytes();
     Some(before)
-}
-
-/// 본문 문단 텍스트를 공백·제어문자를 뺀 한 줄로 잇는다 (미리보기 대조용).
-///
-/// `serializer::cfb_writer::build_preview_text` 와 같은 범위(본문 문단만, 표·글상자 제외).
-fn body_text_signature(document: &rhwp::model::document::Document) -> String {
-    const MAX: usize = 4000;
-    let mut out = String::new();
-    for section in &document.sections {
-        for para in &section.paragraphs {
-            out.extend(
-                para.text
-                    .chars()
-                    .filter(|c| !c.is_whitespace() && !c.is_control()),
-            );
-            if out.chars().count() >= MAX {
-                return out;
-            }
-        }
-    }
-    out
-}
-
-/// 미리보기 텍스트가 **지금 본문**의 앞부분과 같은지.
-///
-/// 같으면 유출이 아니라 본문의 파생물이다(저장 시 어차피 같은 값이 다시 만들어진다).
-/// 다르면 예전 판의 잔재 — 본문에서 지운 문장이 미리보기에만 남아 있는 전형적 사고다.
-fn preview_text_is_current(preview: &str, body_signature: &str) -> bool {
-    let stripped: String = preview
-        .chars()
-        .filter(|c| !c.is_whitespace() && !c.is_control())
-        .collect();
-    stripped.is_empty() || body_signature.starts_with(&stripped)
 }
 
 /// `edit sanitize` — 문서 메타데이터를 제거한다 (본문은 건드리지 않는다).

@@ -154,6 +154,68 @@ pub enum PreviewImageFormat {
     Unknown,
 }
 
+/// 본문 문단 텍스트를 공백·제어문자를 뺀 한 줄로 잇는다 (미리보기 대조용).
+///
+/// `serializer::cfb_writer::build_preview_text` 와 같은 범위(본문 문단만,
+/// 표·글상자 제외) — 저장 시 미리보기가 지금 본문에서 나왔는지(최신인지)
+/// 판단하는 서명이다. 직렬화기와 `edit sanitize` 명령이 공유한다.
+pub fn body_text_signature(doc: &Document) -> String {
+    const MAX: usize = 4000;
+    let mut out = String::new();
+    for section in &doc.sections {
+        for para in &section.paragraphs {
+            out.extend(
+                para.text
+                    .chars()
+                    .filter(|c| !c.is_whitespace() && !c.is_control()),
+            );
+            if out.chars().count() >= MAX {
+                return out;
+            }
+        }
+    }
+    out
+}
+
+/// 미리보기 텍스트가 **지금 본문**의 앞부분과 같은지.
+///
+/// 같으면 유출이 아니라 본문의 파생물이다(저장 시 어차피 같은 값이 다시
+/// 만들어진다). 다르면 예전 판의 잔재 — 본문에서 지운 문장이 미리보기에만
+/// 남아 있는 전형적 사고다. 비어 있으면 비교할 것이 없어 최신으로 본다.
+pub fn preview_text_is_current(preview: &str, body_signature: &str) -> bool {
+    let stripped: String = preview
+        .chars()
+        .filter(|c| !c.is_whitespace() && !c.is_control())
+        .collect();
+    stripped.is_empty() || body_signature.starts_with(&stripped)
+}
+
+impl Document {
+    /// 미리보기 그림을 지운다 (PrvImage 전 표현).
+    ///
+    /// 개인정보 가림 사본처럼 본문을 고친 뒤 내보낼 때, 예전 판을 그린
+    /// 썸네일(첫 쪽 그림)에 고치기 전 번호가 보일 수 있어 지운다.
+    /// 직렬화기는 그림을 다시 그릴 수 없으므로(본문 글자만 재생성) 빈 채로
+    /// 내보낸다: HWP 저장에는 PrvImage 스트림이 없고, HWPX 저장에는 자리표시자
+    /// 그림이 들어간다. 미리보기 글자는 건드리지 않는다 — 저장 시 지금 본문과
+    /// 맞지 않으면 본문에서 다시 만든다(HWP/HWPX 직렬화기의 미리보기 보정 규칙).
+    pub fn clear_preview_image(&mut self) {
+        if let Some(preview) = self.preview.as_mut() {
+            preview.image = None;
+        }
+        if self
+            .preview
+            .as_ref()
+            .is_some_and(|p| p.image.is_none() && p.text.is_none())
+        {
+            self.preview = None;
+        }
+        self.hwpx_aux_entries
+            .retain(|(path, _)| path != "Preview/PrvImage.png");
+        self.extra_streams.retain(|(path, _)| path != "/PrvImage");
+    }
+}
+
 /// 파일 헤더 정보 (FileHeader 스트림)
 #[derive(Debug, Clone, Default)]
 pub struct FileHeader {

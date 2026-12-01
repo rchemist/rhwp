@@ -6522,6 +6522,15 @@ impl HwpDocument {
             .map_err(|e| e.into())
     }
 
+    /// 미리보기 그림 지우기 — 개인정보 가림 사본을 내보내기 전에 부른다.
+    ///
+    /// 예전 판 첫 쪽을 그린 썸네일에 고치기 전 번호가 보일 수 있어,
+    /// 직렬화기가 본문 글자 미리보기를 다시 만드는 것과 별개로 그림은 비운다.
+    #[wasm_bindgen(js_name = clearPreviewImage)]
+    pub fn clear_preview_image(&mut self) {
+        self.core.document_mut().clear_preview_image();
+    }
+
     /// 글로벌 쪽 번호에 해당하는 첫 문단 위치 반환
     #[wasm_bindgen(js_name = getPositionOfPage)]
     pub fn get_position_of_page(&self, global_page: u32) -> Result<String, JsValue> {
