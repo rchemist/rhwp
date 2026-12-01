@@ -24,6 +24,8 @@ export const EMBED_CAPABILITIES = [
   // host-shortcut-v1: 호스트가 수명주기 단축키를 대신 받는다(connect.hostShortcuts 로 선언).
   'content-change-events-v1',
   'host-shortcut-v1',
+  // format-state-v1: 캐럿 자리 서식 상태 조회와 변경 알림(맥 작업대 서식 막대 표시용).
+  'format-state-v1',
 ] as const;
 
 export interface EmbedConnectAttempt {

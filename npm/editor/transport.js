@@ -14,6 +14,8 @@ const CAPABILITIES = [
   // 사람 편집을 포함한 변경 이벤트(documentChanged 처럼 SDK 가 아는 이벤트 capability 는
   // 기본 협상 목록에 두고, studio 쪽 생산자 유무는 studio main.ts 의 subscribe 옵션이 결정한다).
   'content-change-events-v1',
+  // 캐럿 자리 서식 상태 조회·변경 알림(위와 같은 협상 모양).
+  'format-state-v1',
 ];
 /** 이벤트마다 협상돼야 하는 capability. 목록에 없는 이벤트는 버린다. */
 const EVENT_CAPABILITIES = {
@@ -21,6 +23,7 @@ const EVENT_CAPABILITIES = {
   fieldChanged: 'field-focus-events-v1',
   contentChanged: 'content-change-events-v1',
   hostShortcut: 'host-shortcut-v1',
+  formatChanged: 'format-state-v1',
 };
 /**
  * 호스트가 대신 받을 수 있는 커맨드 아이디 allowlist — studio 의

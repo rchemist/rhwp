@@ -27,6 +27,7 @@ test('EditorTransport는 exact origin의 v1 port로 binary를 caller detach 없�
         'document-change-events-v1',
         'field-focus-events-v1',
         'content-change-events-v1',
+        'format-state-v1',
       ]);
       server = ports[0];
       server.onmessage = ({ data }) => {

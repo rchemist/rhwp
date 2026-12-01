@@ -19,6 +19,8 @@ import {
   validateDocumentChangedEvent,
   validateFieldChangedEvent,
   validateFocusTargetResult,
+  validateFormatChangedEvent,
+  validateFormatState,
   validateHostShortcutEvent,
   validateRevertTextCommand,
   validateSelectionContext,
@@ -135,6 +137,8 @@ export class RhwpEditor {
     this._offContentChanged = null;
     this._hostShortcutListeners = new Set();
     this._offHostShortcut = null;
+    this._formatChangedListeners = new Set();
+    this._offFormatChanged = null;
     this._lastDocumentEpoch = null;
     this._lastDocumentChangeSeq = null;
     // contentChanged 만의 신선도 — 같은 문서 안에서는 같은 changeSeq 의 반복도 유효하다
@@ -501,6 +505,53 @@ export class RhwpEditor {
       if (this._hostShortcutListeners.size === 0) {
         this._offHostShortcut?.();
         this._offHostShortcut = null;
+      }
+    };
+  }
+
+  /**
+   * 캐럿 자리 서식 상태(`format-state-v1`)를 읽습니다.
+   *
+   * 서식 막대 표시용: 굵기·기울임·밑줄·취소선, 글꼴 이름, 글자 크기(pt),
+   * 글자색·형광펜색(`#RRGGBB`), 문단 맞춤·줄 간격, 글머리표·번호 여부를 돌려줍니다.
+   * 문서가 없으면 `{ schemaVersion: 1, hasDocument: false, ... }` 로 옵니다.
+   * 스튜디오가 `format-state-v1` 을 광고하지 않으면 명시적으로 실패합니다.
+   */
+  async getFormatState() {
+    assertCapability(this._transport, 'format-state-v1');
+    return validateFormatState(await this._request('automation.formatState'));
+  }
+
+  /**
+   * 캐럿 자리 서식 변경(`format-state-v1`)을 구독합니다.
+   *
+   * studio 자체 툴바가 보는 `cursor-format-changed` 와 같은 발화에서 호스트용
+   * 스냅숏을 `{ schemaVersion: 1, state }` 로 받습니다. 생산자는 embed 프로파일에서만
+   * 심으므로, full 프로파일 studio 에서는 협상은 돼도 이벤트가 오지 않습니다
+   * (`onContentChanged` 와 같은 모양).
+   */
+  onFormatChanged(listener) {
+    assertCapability(this._transport, 'format-state-v1');
+    if (typeof listener !== 'function') throw new TypeError('listener must be a function');
+    this._formatChangedListeners.add(listener);
+    if (!this._offFormatChanged) {
+      this._offFormatChanged = this._transport.on('formatChanged', (payload) => {
+        let event;
+        try {
+          event = validateFormatChangedEvent(payload);
+        } catch {
+          return;
+        }
+        for (const subscriber of this._formatChangedListeners) {
+          try { subscriber(event); } catch { /* 한 listener가 다른 listener를 막지 않는다. */ }
+        }
+      });
+    }
+    return () => {
+      this._formatChangedListeners.delete(listener);
+      if (this._formatChangedListeners.size === 0) {
+        this._offFormatChanged?.();
+        this._offFormatChanged = null;
       }
     };
   }

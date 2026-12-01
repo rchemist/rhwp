@@ -30,6 +30,8 @@ interface EmbedRuntimeOptions {
   subscribeFieldChanged?: (listener: (payload: unknown) => void) => () => void;
   /** 사람 편집 포함 변경 알림. 클라이언트가 `content-change-events-v1` 을 협상했을 때만. */
   subscribeContentChanged?: (listener: (payload: unknown) => void) => () => void;
+  /** 캐럿 자리 서식 변경 알림. 클라이언트가 `format-state-v1` 을 협상했을 때만. */
+  subscribeFormatChanged?: (listener: (payload: unknown) => void) => () => void;
   /**
    * 호스트 소유 단축키 라우터(`host-shortcut-v1`). 클라이언트가 capability 를 협상하고
    * connect 에 `hostShortcuts` 로 아이디를 선언할 때만 연결 port 에 묶인다. 없으면
@@ -46,7 +48,7 @@ interface EmbedRuntimeOptions {
 }
 
 type EventSubscriptions = Partial<Record<
-  'documentChanged' | 'fieldChanged' | 'commandError' | 'contentChanged',
+  'documentChanged' | 'fieldChanged' | 'commandError' | 'contentChanged' | 'formatChanged',
   (listener: (payload: unknown) => void) => () => void
 >>;
 
@@ -278,6 +280,9 @@ export function installEmbedRuntime(options: EmbedRuntimeOptions): () => void {
       }
       if (capabilities.includes('content-change-events-v1') && options.subscribeContentChanged) {
         subscriptions.contentChanged = options.subscribeContentChanged;
+      }
+      if (capabilities.includes('format-state-v1') && options.subscribeFormatChanged) {
+        subscriptions.formatChanged = options.subscribeFormatChanged;
       }
       // 호스트 단축키는 capability 협상 + connect 의 hostShortcuts 선언이 모두 있을 때만
       // 연다. 정규화로 allowlist 밖 값은 버려진다.

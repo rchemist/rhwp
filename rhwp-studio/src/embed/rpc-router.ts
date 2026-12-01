@@ -53,6 +53,8 @@ export interface EmbedRpcHandlers {
   notifySaved(fileName?: string): Promise<EmbedNotifySavedResult>;
   getDocumentState(): Promise<RhwpDocumentStateV1>;
   getSelectionContext(): Promise<RhwpSelectionContextV1>;
+  /** 캐럿 자리 서식 상태(`format-state-v1`). 문서가 없으면 hasDocument=false로 답한다. */
+  automationFormatState(): Promise<unknown>;
   applyTextCommand(command: RhwpApplyTextCommandV1): Promise<RhwpTextCommandReceiptV1>;
   revertTextCommand(command: RhwpRevertTextCommandV1): Promise<RhwpTextCommandReceiptV1>;
   focusTarget(target: RhwpBodyParagraphTargetV1): Promise<{ focused: boolean; page: number }>;
@@ -212,6 +214,9 @@ export async function routeEmbedRequest(
       { allowDialog: params.allowDialog === true },
     );
     case 'automation.context': return handlers.automationContext();
+    case 'automation.formatState':
+      assertEmptyParams(params, 'automation.formatState params');
+      return handlers.automationFormatState();
     case 'plugin.list': return handlers.pluginList();
     case 'plugin.load': return handlers.pluginLoad(asId(params.id));
     case 'plugin.unload': return handlers.pluginUnload(asId(params.id));

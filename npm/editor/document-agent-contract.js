@@ -262,6 +262,61 @@ export function validateContentChangedEvent(value) {
   return event;
 }
 
+/**
+ * 캐럿 자리 서식 상태(`format-state-v1`). 글자 크기는 pt, 색은 `#RRGGBB`.
+ * 문서가 없으면 hasDocument=false이고 나머지 값은 비어 있다.
+ */
+export function validateFormatState(value, code = 'INVALID_RESPONSE') {
+  const state = record(value, 'format state', code);
+  exactKeys(state, [
+    'schemaVersion', 'hasDocument', 'bold', 'italic', 'underline', 'strikethrough',
+    'fontFamily', 'fontSizePt', 'textColor', 'highlightColor',
+    'align', 'lineSpacing', 'bullet', 'numbering',
+  ], 'format state', code);
+  if (state.schemaVersion !== 1) {
+    throw contractError(code, 'format state schemaVersion must be 1');
+  }
+  boolean(state.hasDocument, 'format state hasDocument', code);
+  for (const key of ['bold', 'italic', 'underline', 'strikethrough', 'bullet', 'numbering']) {
+    boolean(state[key], `format state ${key}`, code);
+  }
+  if (state.fontFamily !== null && typeof state.fontFamily !== 'string') {
+    throw contractError(code, 'format state fontFamily must be a string or null');
+  }
+  if (state.fontSizePt !== null
+      && (typeof state.fontSizePt !== 'number' || !Number.isFinite(state.fontSizePt))) {
+    throw contractError(code, 'format state fontSizePt must be a finite number or null');
+  }
+  const colors = ['textColor', 'highlightColor'];
+  for (const key of colors) {
+    if (state[key] !== null
+        && (typeof state[key] !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(state[key]))) {
+      throw contractError(code, `format state ${key} must be #RRGGBB or null`);
+    }
+  }
+  const aligns = ['left', 'center', 'right', 'justify', 'distribute', 'split'];
+  if (state.align !== null && !aligns.includes(state.align)) {
+    throw contractError(code, 'format state align is invalid');
+  }
+  if (state.lineSpacing !== null
+      && (typeof state.lineSpacing !== 'number' || !Number.isFinite(state.lineSpacing))) {
+    throw contractError(code, 'format state lineSpacing must be a finite number or null');
+  }
+  return state;
+}
+
+/** 캐럿 자리 서식 변경 이벤트(`format-state-v1`). */
+export function validateFormatChangedEvent(value) {
+  const code = 'INVALID_RESPONSE';
+  const event = record(value, 'format changed event', code);
+  exactKeys(event, ['schemaVersion', 'state'], 'format changed event', code);
+  if (event.schemaVersion !== 1) {
+    throw contractError(code, 'format changed event schemaVersion must be 1');
+  }
+  validateFormatState(event.state, code);
+  return event;
+}
+
 /** 호스트가 대신 받은 단축키 이벤트(`host-shortcut-v1`). */
 export function validateHostShortcutEvent(value) {
   const code = 'INVALID_RESPONSE';

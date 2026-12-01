@@ -318,6 +318,37 @@ export interface RhwpHostShortcutEvent {
   commandId: string;
 }
 
+/** 문단 맞춤(`format-state-v1`) */
+export type RhwpFormatAlignV1 = 'left' | 'center' | 'right' | 'justify' | 'distribute' | 'split';
+
+/**
+ * 캐럿 자리 서식 상태(`format-state-v1`). 서식 막대 표시용: 굵기·기울임·밑줄·취소선,
+ * 글꼴 이름, 글자 크기(pt), 글자색·형광펜색(`#RRGGBB`), 문단 맞춤·줄 간격, 글머리표·번호.
+ * 문서가 없으면 hasDocument=false이고 나머지 값은 비어 있다
+ */
+export interface RhwpFormatStateV1 {
+  schemaVersion: 1;
+  hasDocument: boolean;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strikethrough: boolean;
+  fontFamily: string | null;
+  fontSizePt: number | null;
+  textColor: string | null;
+  highlightColor: string | null;
+  align: RhwpFormatAlignV1 | null;
+  lineSpacing: number | null;
+  bullet: boolean;
+  numbering: boolean;
+}
+
+/** 캐럿 자리 서식 변경 이벤트(`format-state-v1`) */
+export interface RhwpFormatChangedEventV1 {
+  schemaVersion: 1;
+  state: RhwpFormatStateV1;
+}
+
 /** 누름틀 진입·이탈 이벤트(`field-focus-events-v1`). 밖으로 나오면 `inField:false` 만 온다 */
 export type RhwpFieldChangedEventV1 =
   | { schemaVersion: 1; inField: false }
@@ -398,6 +429,13 @@ export declare class RhwpEditor {
    * 스튜디오가 광고하지 않으면 던진다
    */
   onHostShortcut(listener: (event: RhwpHostShortcutEvent) => void): () => void;
+  /** 캐럿 자리 서식 상태 조회(`format-state-v1`). 문서가 없으면 hasDocument=false */
+  getFormatState(): Promise<RhwpFormatStateV1>;
+  /**
+   * 캐럿 자리 서식 변경 구독(`format-state-v1`). studio 자체 툴바가 보는 발화와 같은
+   * 자리에서 `{ schemaVersion: 1, state }` 로 온다. 생산자는 embed 프로파일에서만 심긴다
+   */
+  onFormatChanged(listener: (event: RhwpFormatChangedEventV1) => void): () => void;
   /** iframe 엘리먼트를 반환합니다 */
   readonly element: HTMLIFrameElement;
   // ── 브리지 표면 ────────────────────────────────────────────────

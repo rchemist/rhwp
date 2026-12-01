@@ -120,6 +120,7 @@ import { trustedAppHandshakeFromLocation } from '@/embed/protocol';
 import { subscribeFieldChanges } from '@/embed/field-events';
 import { createHostShortcutRouter, type HostShortcutRouter } from '@/embed/host-shortcuts';
 import { subscribeContentChangeEvents } from '@/embed/content-events';
+import { buildFormatState, type RhwpFormatStateV1 } from '@/embed/format-state';
 import type { EmbedRendererRuntimeRequestV1 } from '@/embed/rpc-router';
 import { enrichFontDecisionTrace } from '@/core/font-decision-trace';
 import { DocumentAgentController } from '@/document-agent/controller';
@@ -292,6 +293,22 @@ function getContext(): EditorContext {
   };
 }
 
+/**
+ * 캐럿 자리 서식 상태 스냅숏(`format-state-v1`). 문서가 없거나 InputHandler가 아직
+ * 없으면 hasDocument=false로 답한다 — 호스트 서식 막대가 값을 지우는 신호다.
+ * 조회가 던지면(문서 교체 중 등) 값 자리는 비우고 hasDocument만 유지한다.
+ */
+function snapshotFormatState(): RhwpFormatStateV1 {
+  if (!inputHandler || wasm.pageCount === 0) {
+    return buildFormatState(null, null, false);
+  }
+  try {
+    return buildFormatState(inputHandler.getCharProperties(), inputHandler.getParaProperties(), true);
+  } catch {
+    return buildFormatState(null, null, true);
+  }
+}
+
 function setEditMode(mode: EditorEditMode): void {
   editMode = mode;
   inputHandler?.setEditMode(mode);
@@ -454,6 +471,8 @@ if (chromeMode === 'embed') pruneEmbedChrome();
 let embedHostShortcutRouter: HostShortcutRouter | null = null;
 let embedSubscribeContentChanged:
   ((listener: (payload: unknown) => void) => () => void) | null = null;
+let embedSubscribeFormatChanged:
+  ((listener: (payload: unknown) => void) => () => void) | null = null;
 
 if (chromeMode === 'embed') {
   // 호스트 소유 단축키(host-shortcut-v1) 라우터. 연결이 hostShortcuts 를 선언하면
@@ -493,6 +512,17 @@ if (chromeMode === 'embed') {
         };
       },
     }, listener);
+  // 캐럿 서식 변경(format-state-v1). studio 자체 툴바가 구독하는
+  // `cursor-format-changed`와 같은 발화에서 호스트용 스냅숏을 새로 읽어 보낸다 —
+  // 이벤트 하나로 마지막 상태를 정확히 실어 보내기 위함이다(content-events와 같은 모양).
+  embedSubscribeFormatChanged = (listener) =>
+    eventBus.on('cursor-format-changed', () => {
+      try {
+        listener({ schemaVersion: 1, state: snapshotFormatState() });
+      } catch {
+        // 호스트 통지가 studio 편집을 막지 않는다.
+      }
+    });
 }
 
 // 상태 바 요소
@@ -2366,6 +2396,9 @@ installEmbedRuntime({
   ...(embedSubscribeContentChanged
     ? { subscribeContentChanged: embedSubscribeContentChanged }
     : {}),
+  ...(embedSubscribeFormatChanged
+    ? { subscribeFormatChanged: embedSubscribeFormatChanged }
+    : {}),
   handlers: {
     async ready() {
       await initPromise;
@@ -2481,6 +2514,7 @@ installEmbedRuntime({
       return automation.execute(id, params, options);
     },
     async automationContext() { await initPromise; return automation.getContext(); },
+    async automationFormatState() { await initPromise; return snapshotFormatState(); },
     async pluginList() { await initPromise; return plugins.list(); },
     async pluginLoad(id) { await initPromise; return plugins.load(id); },
     async pluginUnload(id) { await initPromise; await plugins.unload(id); return { ok: true }; },
