@@ -13,6 +13,10 @@ import {
   type EmbedResponseEnvelope,
   type TrustedAppHandshake,
 } from './protocol.ts';
+import {
+  normalizeHostShortcutIds,
+  type HostShortcutRouter,
+} from './host-shortcuts.ts';
 import { routeEmbedRequest, type EmbedRpcHandlers } from './rpc-router.ts';
 import { isDocumentAgentError } from '../document-agent/types.ts';
 
@@ -24,6 +28,14 @@ interface EmbedRuntimeOptions {
   subscribeDocumentChanged?: (listener: (payload: unknown) => void) => () => void;
   /** 누름틀 진입·이탈. 클라이언트가 `field-focus-events-v1` 을 협상했을 때만 구독한다. */
   subscribeFieldChanged?: (listener: (payload: unknown) => void) => () => void;
+  /** 사람 편집 포함 변경 알림. 클라이언트가 `content-change-events-v1` 을 협상했을 때만. */
+  subscribeContentChanged?: (listener: (payload: unknown) => void) => () => void;
+  /**
+   * 호스트 소유 단축키 라우터(`host-shortcut-v1`). 클라이언트가 capability 를 협상하고
+   * connect 에 `hostShortcuts` 로 아이디를 선언할 때만 연결 port 에 묶인다. 없으면
+   * 호스트 단축키 가로채기는 전혀 일어나지 않는다.
+   */
+  hostShortcutRouter?: HostShortcutRouter;
   /**
    * 커스텀 스킴(예: tauri://localhost) studio 페이지에서의 opt-in trusted-app handshake —
    * `trustedAppHandshakeFromLocation(window.location)` 결과. http(s) 페이지는 origin
@@ -33,8 +45,10 @@ interface EmbedRuntimeOptions {
   trustedAppOrigin?: TrustedAppHandshake | null;
 }
 
-type EventSubscriptions = Partial<Record<'documentChanged' | 'fieldChanged' | 'commandError',
-  (listener: (payload: unknown) => void) => () => void>>;
+type EventSubscriptions = Partial<Record<
+  'documentChanged' | 'fieldChanged' | 'commandError' | 'contentChanged',
+  (listener: (payload: unknown) => void) => () => void
+>>;
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -67,6 +81,10 @@ function bindPort(
   subscriptions: EventSubscriptions,
   /** connect 메시지에 실려 온 nonce — trusted-app handshake 의 MessageChannel 되돌림. */
   echoNonce?: string,
+  /** host-shortcut-v1: 클라이언트가 선언하고 allowlist로 정규화된 아이디. */
+  hostShortcuts: readonly string[] = [],
+  /** 호스트 단축키를 가로채 발신하는 라우터 — hostShortcuts 가 비면 묶지 않는다. */
+  hostShortcutRouter?: HostShortcutRouter,
 ): () => void {
   port.onmessage = async ({ data }) => {
     if (!isRequestAttempt(data, sessionId)) return;
@@ -136,7 +154,23 @@ function bindPort(
         payload,
       });
     }));
-  return () => { for (const off of offs) off(); };
+  // 호스트 단축키는 이벤트 구독이 아니라 connect 시 선언으로 묶인다 — 키다운을 이 port 로
+  // 되돌리는 발신 함수만 라우터에 남기고, 정리 때는 선언을 비워 가로채기를 끝낸다.
+  if (hostShortcutRouter && hostShortcuts.length > 0) {
+    hostShortcutRouter.configure(hostShortcuts, (commandId) => {
+      port.postMessage({
+        type: 'rhwp-event',
+        version: EMBED_PROTOCOL_VERSION,
+        sessionId,
+        event: 'hostShortcut',
+        payload: { schemaVersion: 1, commandId },
+      });
+    });
+  }
+  return () => {
+    for (const off of offs) off();
+    hostShortcutRouter?.reset();
+  };
 }
 
 function rejectConnect(port: MessagePort, attempt: { version: number; sessionId: string }): void {
@@ -242,6 +276,14 @@ export function installEmbedRuntime(options: EmbedRuntimeOptions): () => void {
       if (capabilities.includes('field-focus-events-v1') && options.subscribeFieldChanged) {
         subscriptions.fieldChanged = options.subscribeFieldChanged;
       }
+      if (capabilities.includes('content-change-events-v1') && options.subscribeContentChanged) {
+        subscriptions.contentChanged = options.subscribeContentChanged;
+      }
+      // 호스트 단축키는 capability 협상 + connect 의 hostShortcuts 선언이 모두 있을 때만
+      // 연다. 정규화로 allowlist 밖 값은 버려진다.
+      const hostShortcuts = capabilities.includes('host-shortcut-v1')
+        ? normalizeHostShortcutIds(event.data.hostShortcuts)
+        : [];
       const offEvents = bindPort(
         port,
         event.data.sessionId,
@@ -249,6 +291,8 @@ export function installEmbedRuntime(options: EmbedRuntimeOptions): () => void {
         options.handlers,
         subscriptions,
         echoNonce,
+        hostShortcuts,
+        options.hostShortcutRouter,
       );
       binding = { origin: event.origin, sessionId: event.data.sessionId, port, offEvents };
       return;

@@ -239,3 +239,40 @@ export function validateFieldChangedEvent(value) {
   }
   return event;
 }
+
+/**
+ * 사람 편집을 포함한 변경 이벤트(`content-change-events-v1`). 디바운스(≤250ms) 뒤 마지막
+ * 상태를 실어 온다 — reason 은 user-edit·agent-edit·host-save·document-load 뿐이다.
+ */
+export function validateContentChangedEvent(value) {
+  const code = 'INVALID_RESPONSE';
+  const event = record(value, 'content changed event', code);
+  exactKeys(event, ['schemaVersion', 'reason', 'documentEpoch', 'changeSeq', 'dirty'],
+    'content changed event', code);
+  if (event.schemaVersion !== 1) {
+    throw contractError(code, 'content changed event schemaVersion must be 1');
+  }
+  const reasons = ['user-edit', 'agent-edit', 'host-save', 'document-load'];
+  if (!reasons.includes(event.reason)) {
+    throw contractError(code, 'content changed event reason is invalid');
+  }
+  safeInteger(event.documentEpoch, 'content changed event documentEpoch', 1, code);
+  safeInteger(event.changeSeq, 'content changed event changeSeq', 0, code);
+  boolean(event.dirty, 'content changed event dirty', code);
+  return event;
+}
+
+/** 호스트가 대신 받은 단축키 이벤트(`host-shortcut-v1`). */
+export function validateHostShortcutEvent(value) {
+  const code = 'INVALID_RESPONSE';
+  const event = record(value, 'host shortcut event', code);
+  exactKeys(event, ['schemaVersion', 'commandId'], 'host shortcut event', code);
+  if (event.schemaVersion !== 1) {
+    throw contractError(code, 'host shortcut event schemaVersion must be 1');
+  }
+  if (typeof event.commandId !== 'string'
+      || event.commandId.length < 1 || event.commandId.length > 128) {
+    throw contractError(code, 'host shortcut event commandId is invalid');
+  }
+  return event;
+}

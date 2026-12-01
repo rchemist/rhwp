@@ -11,12 +11,29 @@ const CAPABILITIES = [
   'target-navigation-v1',
   'document-change-events-v1',
   'field-focus-events-v1',
+  // 사람 편집을 포함한 변경 이벤트(documentChanged 처럼 SDK 가 아는 이벤트 capability 는
+  // 기본 협상 목록에 두고, studio 쪽 생산자 유무는 studio main.ts 의 subscribe 옵션이 결정한다).
+  'content-change-events-v1',
 ];
 /** 이벤트마다 협상돼야 하는 capability. 목록에 없는 이벤트는 버린다. */
 const EVENT_CAPABILITIES = {
   documentChanged: 'document-change-events-v1',
   fieldChanged: 'field-focus-events-v1',
+  contentChanged: 'content-change-events-v1',
+  hostShortcut: 'host-shortcut-v1',
 };
+/**
+ * 호스트가 대신 받을 수 있는 커맨드 아이디 allowlist — studio 의
+ * HOST_SHORTCUT_COMMAND_IDS 와 짝을 이룬다. 이 외의 값은 connect 전에 버린다.
+ */
+const HOST_SHORTCUT_IDS = new Set([
+  'file:save',
+  'file:save-as',
+  'file:open',
+  'file:print',
+  'file:new-doc',
+  'file:close',
+]);
 const LONG_RUNNING_METHODS = new Set([
   'loadFile', 'getFontDecisionTrace', 'exportHwp', 'exportHwpVerify', 'exportHwpx', 'exportHml',
 ]);
@@ -131,6 +148,29 @@ export class EditorTransport {
     this._window = options.window || window;
     this._requestTimeoutMs = options.requestTimeoutMs;
     this._handshakeTimeoutMs = options.handshakeTimeoutMs ?? 1000;
+    // host-shortcut-v1: 호스트가 대신 받을 수명주기 단축키. 하나라도 선언하면
+    // capability 를 협상 목록에 얹고 connect 메시지로 studio 에 알린다.
+    if (options.hostShortcuts !== undefined) {
+      if (!Array.isArray(options.hostShortcuts)) {
+        throw new TypeError('hostShortcuts must be an array of command ids');
+      }
+      const seen = new Set();
+      const ids = [];
+      for (const id of options.hostShortcuts) {
+        if (typeof id !== 'string' || id.length < 1 || id.length > 128) {
+          throw new TypeError('hostShortcuts entries must be strings in 1..=128 characters');
+        }
+        if (!HOST_SHORTCUT_IDS.has(id) || seen.has(id)) continue;
+        seen.add(id);
+        ids.push(id);
+      }
+      this._hostShortcuts = ids;
+    } else {
+      this._hostShortcuts = null;
+    }
+    this._capabilities = this._hostShortcuts?.length
+      ? [...CAPABILITIES, 'host-shortcut-v1']
+      : CAPABILITIES;
     this._sessionId = sessionId();
     this._nextId = 0;
     this._pending = new Map();
@@ -161,9 +201,10 @@ export class EditorTransport {
       }, this._handshakeTimeoutMs);
       const connectMessage = {
         type: 'rhwp-connect', version: PROTOCOL_VERSION, sessionId: this._sessionId,
-        capabilities: CAPABILITIES,
+        capabilities: this._capabilities,
       };
       if (this._trusted) connectMessage.nonce = this._nonce;
+      if (this._hostShortcuts?.length) connectMessage.hostShortcuts = this._hostShortcuts;
       this._iframe.contentWindow.postMessage(connectMessage, this._postTargetOrigin, [channel.port2]);
     });
   }

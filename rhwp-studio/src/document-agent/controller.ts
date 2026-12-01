@@ -338,6 +338,15 @@ export class DocumentAgentController {
     this.offMutation();
   }
 
+  /**
+   * 호스트 콘텐츠 변경 이벤트용 저비용 버전 스냅숏 — 내보내기·SHA-256 계산이 없다.
+   * 타이핑마다 부르는 경로라 비용이 문서 크기에 비례하면 안 된다(getDocumentState 참고).
+   */
+  getContentVersion(): { documentEpoch: number; changeSeq: number } {
+    this.syncGeneration();
+    return { documentEpoch: this.documentEpoch, changeSeq: this.changeSeq };
+  }
+
   getDocumentState(): RhwpDocumentStateV1 {
     this.syncGeneration();
     const format = this.currentFormat();

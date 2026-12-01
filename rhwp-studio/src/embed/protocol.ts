@@ -18,6 +18,12 @@ export const EMBED_CAPABILITIES = [
   'document-change-events-v1',
   'field-focus-events-v1',
   'command-error-v1',
+  // 호스트 통합 확장(맥 작업대). 프로토콜 세대는 1 을 유지하고 capability 로만 넓힌다 —
+  // 구버전 studio 에 붙은 신버전 SDK 는 기능만 비활성되고 기존 임베드는 그대로 돈다.
+  // content-change-events-v1: 사람 편집을 포함한 변경 알림(디바운스 ≤250ms).
+  // host-shortcut-v1: 호스트가 수명주기 단축키를 대신 받는다(connect.hostShortcuts 로 선언).
+  'content-change-events-v1',
+  'host-shortcut-v1',
 ] as const;
 
 export interface EmbedConnectAttempt {
@@ -27,6 +33,8 @@ export interface EmbedConnectAttempt {
   capabilities?: unknown;
   /** trusted-app 모드: SDK 가 생성해 fragment+connect 메시지로 실어 온 nonce */
   nonce?: unknown;
+  /** host-shortcut-v1: 호스트가 대신 받을 커맨드 아이디 목록(모양 검사는 runtime 이 한다) */
+  hostShortcuts?: unknown;
 }
 
 export interface EmbedConnectMessage {
@@ -35,6 +43,8 @@ export interface EmbedConnectMessage {
   sessionId: string;
   capabilities: readonly string[];
   nonce?: string;
+  /** host-shortcut-v1: 호스트가 대신 받을 커맨드 아이디(allowlist 이후). */
+  hostShortcuts?: readonly string[];
 }
 
 /** `rhwp-connected` — handshake 수락. connect 에 실려 온 nonce 는 되돌려 보낸다. */

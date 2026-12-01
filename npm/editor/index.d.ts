@@ -25,6 +25,18 @@ export interface EditorOptions {
   requestTimeoutMs?: number;
   /** v1 협상 제한 시간(ms, 기본: 1000) */
   handshakeTimeoutMs?: number;
+  /**
+   * 호스트가 대신 받을 수명주기 단축키(`host-shortcut-v1`). studio 단축키 맵이 만드는
+   * 파일 아이디와 호스트 전용 `file:close` 에서 고른다. 선언한 단축키는 studio의 모든
+   * 키보드 경로에서(문서 로드 전·한글 IME 키 포함) preventDefault 되고 studio 자체
+   * 커맨드 대신 `onHostShortcut` 이벤트로 온다. 허용값:
+   * `file:save` | `file:save-as` | `file:open` | `file:print` | `file:new-doc` | `file:close`
+   *
+   * 선언하면 createEditor가 studio URL에 `chrome=embed` 를 얹는다(호스트가 chrome
+   * 파라미터를 이미 명시했으면 그대로 둔다) — 단축키 라우터와 콘텐츠 변경 이벤트
+   * 생산자(`onContentChanged`)는 studio embed 프로파일에서만 심긴다.
+   */
+  hostShortcuts?: string[];
 }
 
 export interface LoadResult {
@@ -288,6 +300,24 @@ export interface RhwpDocumentChangedEventV1 {
   commandId: string;
 }
 
+/**
+ * 사람 편집을 포함한 변경 이벤트(`content-change-events-v1`). studio 안의 모든 변경 경로와
+ * 저장 상태 초기화가 250ms 스로틀로 합쳐져 마지막 상태를 실어 온다
+ */
+export interface RhwpContentChangedEventV1 {
+  schemaVersion: 1;
+  reason: 'user-edit' | 'agent-edit' | 'host-save' | 'document-load';
+  documentEpoch: number;
+  changeSeq: number;
+  dirty: boolean;
+}
+
+/** 호스트가 대신 받은 단축키 이벤트(`host-shortcut-v1`) */
+export interface RhwpHostShortcutEvent {
+  schemaVersion: 1;
+  commandId: string;
+}
+
 /** 누름틀 진입·이탈 이벤트(`field-focus-events-v1`). 밖으로 나오면 `inField:false` 만 온다 */
 export type RhwpFieldChangedEventV1 =
   | { schemaVersion: 1; inField: false }
@@ -355,6 +385,19 @@ export declare class RhwpEditor {
    * 다시 알리지 않는다. 스튜디오가 field-focus-events-v1 을 광고하지 않으면 던진다
    */
   onFieldChanged(listener: (event: RhwpFieldChangedEventV1) => void): () => void;
+  /**
+   * 사람 편집을 포함한 문서 변경 구독(`content-change-events-v1`). 타이핑·되돌리기/다시
+   * 실행·대화상자 적용·에이전트 변경과 저장 상태 초기화가 250ms 스로틀로 온다. 같은 문서 안의
+   * 같은 changeSeq 반복도 유효하다. 스튜디오가 광고하지 않으면 던진다. 생산자는 studio
+   * embed 프로파일(`chrome=embed`, hostShortcuts 선언 시 자동)에서만 심긴다
+   */
+  onContentChanged(listener: (event: RhwpContentChangedEventV1) => void): () => void;
+  /**
+   * `hostShortcuts` 옵션으로 선언한 단축키가 studio 안에서 눌렸을 때 구독
+   * (`host-shortcut-v1`). studio는 preventDefault 후 자체 커맨드 대신 이 이벤트를 보낸다.
+   * 스튜디오가 광고하지 않으면 던진다
+   */
+  onHostShortcut(listener: (event: RhwpHostShortcutEvent) => void): () => void;
   /** iframe 엘리먼트를 반환합니다 */
   readonly element: HTMLIFrameElement;
   // ── 브리지 표면 ────────────────────────────────────────────────

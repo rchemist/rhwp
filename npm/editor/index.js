@@ -14,10 +14,12 @@ import {
   assertCapability,
   validateApplyTextCommand,
   validateBodyParagraphTarget,
+  validateContentChangedEvent,
   validateDocumentState,
   validateDocumentChangedEvent,
   validateFieldChangedEvent,
   validateFocusTargetResult,
+  validateHostShortcutEvent,
   validateRevertTextCommand,
   validateSelectionContext,
   validateTextCommandReceipt,
@@ -67,6 +69,19 @@ export async function createEditor(container, options = {}) {
     resolvedStudioUrl.searchParams.set('renderer', options.renderer);
     studioUrl = resolvedStudioUrl.href;
   }
+  // host-shortcut-v1: 단축키 클레임은 embed 프로파일(studio ?chrome=embed)을 전제로
+  // 한다 — 이 프로필에서만 studio가 파일 수명주기 커맨드를 숨기고 hostShortcut 라우터와
+  // 콘텐츠 변경 이벤트(content-change-events-v1) 생산자를 심는다. 선언 없이는 라우터가
+  // 없어 클레임이 조용히 무시된다. 그래서 hostShortcuts 선언이 곧 프로필 옵트인이도록
+  // URL에 chrome=embed 를 얹되, 호스트가 이미 chrome 파라미터를 명시했다면 그 값을
+  // 존중한다(?renderer= 와 같은 URL 파라미터 패턴).
+  if (Array.isArray(options.hostShortcuts) && options.hostShortcuts.length > 0) {
+    const resolvedStudioUrl = new URL(studioUrl, document.baseURI);
+    if (!resolvedStudioUrl.searchParams.has('chrome')) {
+      resolvedStudioUrl.searchParams.set('chrome', 'embed');
+      studioUrl = resolvedStudioUrl.href;
+    }
+  }
 
   // iframe 생성
   const iframe = document.createElement('iframe');
@@ -90,6 +105,7 @@ export async function createEditor(container, options = {}) {
       handshakeTimeoutMs: options.handshakeTimeoutMs,
       trustedAppOrigin,
       trustedNonce,
+      hostShortcuts: options.hostShortcuts,
     });
     await transport.connect();
     const editor = new RhwpEditor(iframe, transport);
@@ -115,8 +131,15 @@ export class RhwpEditor {
     this._offDocumentChanged = null;
     this._fieldChangedListeners = new Set();
     this._offFieldChanged = null;
+    this._contentChangedListeners = new Set();
+    this._offContentChanged = null;
+    this._hostShortcutListeners = new Set();
+    this._offHostShortcut = null;
     this._lastDocumentEpoch = null;
     this._lastDocumentChangeSeq = null;
+    // contentChanged 만의 신선도 — 같은 문서 안에서는 같은 changeSeq 의 반복도 유효하다
+    // (대화상자 적용 등 changeSeq 를 올리지 않는 dirty 전이를 버리면 안 된다).
+    this._lastContentEpoch = null;
   }
 
   /**
@@ -170,6 +193,7 @@ export class RhwpEditor {
     });
     this._lastDocumentEpoch = null;
     this._lastDocumentChangeSeq = null;
+    this._lastContentEpoch = null;
     return result;
   }
 
@@ -400,6 +424,87 @@ export class RhwpEditor {
     };
   }
 
+  /**
+   * 사람 편집을 포함한 문서 변경(콘텐츠 변경 이벤트)을 구독합니다.
+   *
+   * v1 `documentChanged` 는 에이전트 apply/revert 만 다루는 strict 계약이라 사람 편집
+   * reason 을 얹지 않았습니다 — 대신 이 이벤트를 새 capability
+   * (`content-change-events-v1`)로 협상합니다. studio 안의 모든 변경 경로(타이핑,
+   * 되돌리기/다시 실행, 대화상자 적용, 에이전트)와 저장 상태 초기화가 250ms 스로틀로
+   * 합쳐져 `{ reason, documentEpoch, changeSeq, dirty }` 로 옵니다. 같은 문서 안에서는
+   * 같은 changeSeq 의 반복도 유효한 이벤트입니다(changeSeq 를 올리지 않는 dirty 전이).
+   *
+   * 스튜디오가 `content-change-events-v1` 을 광고하지 않으면(구버전 또는 legacy 폴백
+   * 연결) 명시적으로 실패합니다. 생산자는 studio embed 프로파일(`?chrome=embed`,
+   * `hostShortcuts` 옵션 선언 시 createEditor가 URL에 자동으로 얹는다)에서만 심으므로,
+   * full 프로필 studio 에서는 협상은 돼도 이벤트가 오지 않습니다.
+   */
+  onContentChanged(listener) {
+    assertCapability(this._transport, 'content-change-events-v1');
+    if (typeof listener !== 'function') throw new TypeError('listener must be a function');
+    this._contentChangedListeners.add(listener);
+    if (!this._offContentChanged) {
+      this._offContentChanged = this._transport.on('contentChanged', (payload) => {
+        let event;
+        try {
+          event = validateContentChangedEvent(payload);
+        } catch {
+          return;
+        }
+        // 구 문서의 늦게 도착한 이벤트만 버린다. 같은 문서(같은 epoch)의 반복은 전부 전달.
+        if (this._lastContentEpoch !== null && event.documentEpoch < this._lastContentEpoch) return;
+        this._lastContentEpoch = event.documentEpoch;
+        for (const subscriber of this._contentChangedListeners) {
+          try { subscriber(event); } catch { /* 한 listener가 다른 listener를 막지 않는다. */ }
+        }
+      });
+    }
+    return () => {
+      this._contentChangedListeners.delete(listener);
+      if (this._contentChangedListeners.size === 0) {
+        this._offContentChanged?.();
+        this._offContentChanged = null;
+      }
+    };
+  }
+
+  /**
+   * 호스트가 대신 받기로 선언한 단축키가 studio 안에서 눌렸을 때 구독합니다.
+   *
+   * `createEditor`/`createStudio` 옵션의 `hostShortcuts`(예: `['file:save',
+   * 'file:save-as', 'file:open', 'file:close']`)로 선언한 단축키는 studio가 자체 커맨드
+   * 대신 preventDefault 하고 이 이벤트로 알려줍니다 — 호스트는 자기 저장·열기·닫기
+   * 흐름을 돌립니다. 이 선언은 studio embed 프로파일도 함께 켠다 — createEditor가
+   * studio URL에 `chrome=embed`(명시된 chrome 파라미터가 없을 때)를 얹어 파일 수명주기
+   * 커맨드 숨김·라우터 설치의 전제를 만든다. 스튜디오가 `host-shortcut-v1` 을 광고하지
+   * 않으면 명시적으로 실패합니다.
+   */
+  onHostShortcut(listener) {
+    assertCapability(this._transport, 'host-shortcut-v1');
+    if (typeof listener !== 'function') throw new TypeError('listener must be a function');
+    this._hostShortcutListeners.add(listener);
+    if (!this._offHostShortcut) {
+      this._offHostShortcut = this._transport.on('hostShortcut', (payload) => {
+        let event;
+        try {
+          event = validateHostShortcutEvent(payload);
+        } catch {
+          return;
+        }
+        for (const subscriber of this._hostShortcutListeners) {
+          try { subscriber(event); } catch { /* 한 listener가 다른 listener를 막지 않는다. */ }
+        }
+      });
+    }
+    return () => {
+      this._hostShortcutListeners.delete(listener);
+      if (this._hostShortcutListeners.size === 0) {
+        this._offHostShortcut?.();
+        this._offHostShortcut = null;
+      }
+    };
+  }
+
   _isFreshDocumentEvent(epoch, changeSeq) {
     if (this._lastDocumentEpoch === null) return true;
     if (epoch !== this._lastDocumentEpoch) return epoch > this._lastDocumentEpoch;
@@ -519,6 +624,12 @@ export class RhwpEditor {
     this._offFieldChanged?.();
     this._offFieldChanged = null;
     this._fieldChangedListeners.clear();
+    this._offContentChanged?.();
+    this._offContentChanged = null;
+    this._contentChangedListeners.clear();
+    this._offHostShortcut?.();
+    this._offHostShortcut = null;
+    this._hostShortcutListeners.clear();
     this._transport.destroy();
     this._iframe.remove();
   }

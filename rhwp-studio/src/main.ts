@@ -118,6 +118,8 @@ import { formatPageIndicator } from '@/view/page-indicator';
 import { installEmbedRuntime } from '@/embed/runtime';
 import { trustedAppHandshakeFromLocation } from '@/embed/protocol';
 import { subscribeFieldChanges } from '@/embed/field-events';
+import { createHostShortcutRouter, type HostShortcutRouter } from '@/embed/host-shortcuts';
+import { subscribeContentChangeEvents } from '@/embed/content-events';
 import type { EmbedRendererRuntimeRequestV1 } from '@/embed/rpc-router';
 import { enrichFontDecisionTrace } from '@/core/font-decision-trace';
 import { DocumentAgentController } from '@/document-agent/controller';
@@ -449,15 +451,48 @@ function pruneEmbedChrome(): void {
 }
 if (chromeMode === 'embed') pruneEmbedChrome();
 
+let embedHostShortcutRouter: HostShortcutRouter | null = null;
+let embedSubscribeContentChanged:
+  ((listener: (payload: unknown) => void) => () => void) | null = null;
+
 if (chromeMode === 'embed') {
+  // 호스트 소유 단축키(host-shortcut-v1) 라우터. 연결이 hostShortcuts 를 선언하면
+  // installEmbedRuntime 이 아래 capture 핸들러가 쓰는 이 라우터에 선언을 묶는다.
+  const router = createHostShortcutRouter();
+  embedHostShortcutRouter = router;
   // 문서 로드 전에는 InputHandler가 없어 shortcut-map 경로가 저장·인쇄 단축키를
   // 삼키지 못하고 브라우저 저장/인쇄 대화상자로 빠진다. 초기화를 기다리지 않는
   // 모듈 최상위 등록이라 WASM 로딩 중에도 새지 않고, capture 단계라 다이얼로그
   // 등의 stopPropagation보다 먼저 돌며, preventDefault만 한다 — 대상 커맨드는
   // embed에서 미등록이고, InputHandler 활성 시의 중복 preventDefault는 무해하다.
+  // 호스트가 선언한 단축키는 여기서 먼저 가로챈다: preventDefault로 브라우저 기본과
+  // 네이티브 메뉴 가속기를 막고 stopImmediatePropagation으로 InputHandler·전역
+  // 단축키·셀 선택 Ctrl+Shift+S 같은 studio 자체 경로를 전부 건너뛴 다음 호스트에게
+  // hostShortcut 이벤트를 보낸다(문서 로드 전과 한글 IME 키에서도).
   document.addEventListener('keydown', (e) => {
+    if (router.handleCaptureKeydown(e)) return;
     if (isEmbedSwallowedFileShortcut(e)) e.preventDefault();
   }, true);
+  embedSubscribeContentChanged = (listener) =>
+    subscribeContentChangeEvents(eventBus, {
+      // 내보내기·해시 계산 없는 싼 스냅숏 — 타이핑 250ms 안에 부르는 경로다.
+      snapshot: () => {
+        const agent = documentAgent;
+        if (!agent) {
+          return {
+            documentEpoch: 1,
+            changeSeq: 0,
+            dirty: documentState.isDirty(),
+          };
+        }
+        const version = agent.getContentVersion();
+        return {
+          documentEpoch: version.documentEpoch,
+          changeSeq: version.changeSeq,
+          dirty: documentState.isDirty(),
+        };
+      },
+    }, listener);
 }
 
 // 상태 바 요소
@@ -2327,6 +2362,10 @@ installEmbedRuntime({
       }
     }, listener);
   },
+  ...(embedHostShortcutRouter ? { hostShortcutRouter: embedHostShortcutRouter } : {}),
+  ...(embedSubscribeContentChanged
+    ? { subscribeContentChanged: embedSubscribeContentChanged }
+    : {}),
   handlers: {
     async ready() {
       await initPromise;

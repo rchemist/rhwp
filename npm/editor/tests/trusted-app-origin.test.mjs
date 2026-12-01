@@ -260,3 +260,102 @@ test('createEditor는 trustedAppOrigin에서 file: studioUrl을 iframe 없이 �
     globalThis.window = originalWindow;
   }
 });
+
+test('hostShortcuts 선언은 studio URL에 chrome=embed를 얹는다(nonce fragment 보존)', async () => {
+  const originalDocument = globalThis.document;
+  const originalWindow = globalThis.window;
+  const handshake = trustedServerHandshake();
+  const iframe = {
+    contentWindow: handshake.contentWindow,
+    src: '',
+    style: {},
+    addEventListener(_type, listener) { queueMicrotask(listener); },
+    remove() {},
+  };
+  const container = { appendChild() {} };
+  globalThis.window = { addEventListener() {}, removeEventListener() {} };
+  globalThis.document = { createElement: () => iframe };
+
+  try {
+    const editor = await createEditor(
+      container,
+      {
+        studioUrl: 'tauri://localhost/studio/',
+        trustedAppOrigin: true,
+        hostShortcuts: ['file:save', 'file:close'],
+      },
+    );
+    assert.match(
+      iframe.src,
+      new RegExp(`^tauri://localhost/studio/\\?chrome=embed#${TRUSTED_NONCE_PARAM}=[0-9a-f]{32}$`),
+    );
+    editor.destroy();
+  } finally {
+    globalThis.document = originalDocument;
+    globalThis.window = originalWindow;
+  }
+});
+
+test('호스트가 명시한 chrome 파라미터는 hostShortcuts 선언이 덮지 않는다', async () => {
+  const originalDocument = globalThis.document;
+  const originalWindow = globalThis.window;
+  const handshake = trustedServerHandshake();
+  const iframe = {
+    contentWindow: handshake.contentWindow,
+    src: '',
+    style: {},
+    addEventListener(_type, listener) { queueMicrotask(listener); },
+    remove() {},
+  };
+  const container = { appendChild() {} };
+  globalThis.window = { addEventListener() {}, removeEventListener() {} };
+  globalThis.document = { createElement: () => iframe };
+
+  try {
+    const editor = await createEditor(
+      container,
+      {
+        studioUrl: 'tauri://localhost/studio/?chrome=full',
+        trustedAppOrigin: true,
+        hostShortcuts: ['file:save'],
+      },
+    );
+    assert.match(iframe.src, /^tauri:\/\/localhost\/studio\/\?chrome=full#/);
+    assert.doesNotMatch(iframe.src, /embed/);
+    editor.destroy();
+  } finally {
+    globalThis.document = originalDocument;
+    globalThis.window = originalWindow;
+  }
+});
+
+test('hostShortcuts 선언이 없으면 URL에 chrome 파라미터를 얹지 않는다', async () => {
+  const originalDocument = globalThis.document;
+  const originalWindow = globalThis.window;
+  const handshake = trustedServerHandshake();
+  const iframe = {
+    contentWindow: handshake.contentWindow,
+    src: '',
+    style: {},
+    addEventListener(_type, listener) { queueMicrotask(listener); },
+    remove() {},
+  };
+  const container = { appendChild() {} };
+  globalThis.window = { addEventListener() {}, removeEventListener() {} };
+  globalThis.document = { createElement: () => iframe };
+
+  try {
+    const editor = await createEditor(
+      container,
+      { studioUrl: 'tauri://localhost/studio/', trustedAppOrigin: true },
+    );
+    assert.match(
+      iframe.src,
+      new RegExp(`^tauri://localhost/studio/#${TRUSTED_NONCE_PARAM}=[0-9a-f]{32}$`),
+    );
+    editor.destroy();
+  } finally {
+    globalThis.document = originalDocument;
+    globalThis.window = originalWindow;
+  }
+});

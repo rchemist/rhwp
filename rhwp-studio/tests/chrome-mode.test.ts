@@ -194,11 +194,14 @@ test('embed 저장·인쇄 단축키 판정은 문서 로드 여부와 무관한
   assert.equal(isEmbedSwallowedFileShortcut(ev({ key: 'p', ctrlKey: true, shiftKey: true })), true);
 
   // main 배선: capture 단계 리스너라 다이얼로그 등의 stopPropagation보다 먼저 돈다.
+  // 호스트가 선언한 단축키(host-shortcut-v1)는 라우터가 먼저 가로채고, 나머지는
+  // 기존처럼 preventDefault만 한다.
   const mainSource = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
   assert.match(
     mainSource,
-    /document\.addEventListener\('keydown', \(e\) => \{\n\s*if \(isEmbedSwallowedFileShortcut\(e\)\) e\.preventDefault\(\);\n\s*\}, true\);/,
+    /document\.addEventListener\('keydown', \(e\) => \{\n\s*if \(router\.handleCaptureKeydown\(e\)\) return;\n\s*if \(isEmbedSwallowedFileShortcut\(e\)\) e\.preventDefault\(\);\n\s*\}, true\);/,
   );
+  assert.match(mainSource, /createHostShortcutRouter\(\)/);
 });
 
 test('embed의 unsaved guard는 로컬 저장 선택지를 막고 자동 discard는 하지 않는다', () => {

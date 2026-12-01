@@ -64,6 +64,9 @@ test('embed protocol은 capability를 포함한 v1 connect와 session-bound requ
     'document-change-events-v1',
     'field-focus-events-v1',
     'command-error-v1',
+    // 호스트 통합 확장(맥 작업대) — 프로토콜 세대는 1, capability 로만 넓힌다.
+    'content-change-events-v1',
+    'host-shortcut-v1',
   ]);
 
   assert.equal(isRequestEnvelope({
