@@ -6,8 +6,12 @@ import {
   isConnectMessage,
   isRequestAttempt,
   isRequestEnvelope,
+  isTrustedAppConnectNonce,
+  isTrustedNonceShape,
   isUsableParentOrigin,
+  type EmbedConnectAccepted,
   type EmbedResponseEnvelope,
+  type TrustedAppHandshake,
 } from './protocol.ts';
 import { routeEmbedRequest, type EmbedRpcHandlers } from './rpc-router.ts';
 import { isDocumentAgentError } from '../document-agent/types.ts';
@@ -20,6 +24,13 @@ interface EmbedRuntimeOptions {
   subscribeDocumentChanged?: (listener: (payload: unknown) => void) => () => void;
   /** 누름틀 진입·이탈. 클라이언트가 `field-focus-events-v1` 을 협상했을 때만 구독한다. */
   subscribeFieldChanged?: (listener: (payload: unknown) => void) => () => void;
+  /**
+   * 커스텀 스킴(예: tauri://localhost) studio 페이지에서의 opt-in trusted-app handshake —
+   * `trustedAppHandshakeFromLocation(window.location)` 결과. http(s) 페이지는 origin
+   * 문자열 검증이 가능하므로 null(기본)을 유지한다. 이 값이 있을 때만, origin 직렬화가
+   * "null"인 부모라도 직계 부모 창이 맞는 nonce 를 보내면 연결을 받는다.
+   */
+  trustedAppOrigin?: TrustedAppHandshake | null;
 }
 
 type EventSubscriptions = Partial<Record<'documentChanged' | 'fieldChanged' | 'commandError',
@@ -54,6 +65,8 @@ function bindPort(
   clientCapabilities: readonly string[],
   handlers: EmbedRpcHandlers,
   subscriptions: EventSubscriptions,
+  /** connect 메시지에 실려 온 nonce — trusted-app handshake 의 MessageChannel 되돌림. */
+  echoNonce?: string,
 ): () => void {
   port.onmessage = async ({ data }) => {
     if (!isRequestAttempt(data, sessionId)) return;
@@ -107,10 +120,12 @@ function bindPort(
     postPortResponse(port, response);
   };
   port.start();
-  port.postMessage({
+  const connected: EmbedConnectAccepted = {
     type: 'rhwp-connected', version: EMBED_PROTOCOL_VERSION, sessionId,
     capabilities: EMBED_CAPABILITIES,
-  });
+  };
+  if (echoNonce !== undefined) connected.nonce = echoNonce;
+  port.postMessage(connected);
   const offs = (Object.keys(subscriptions) as Array<keyof EventSubscriptions>).map((event) =>
     subscriptions[event]!((payload) => {
       port.postMessage({
@@ -178,9 +193,17 @@ export function installEmbedRuntime(options: EmbedRuntimeOptions): () => void {
     const transferredPorts = Array.from(event.ports);
     const isTopLevelLegacyRequest = isTopLevelSameWindow
       && event.data?.type === 'rhwp-request';
+    // trusted-app 모드: origin 직렬화가 "null"인 부모(예: WKWebView 의 tauri://localhost)는
+    // origin 문자열로 검증할 수 없다. 직계 부모 창(event.source 검사는 아래 공통 gate 가 한다)이
+    // SDK 가 fragment 로 실어 온 nonce 와 같은 nonce 를 connect 에 담아 보낼 때만 문을 연다.
+    // nonce 가 없는 기본 동작(다른 모든 호스트)은 그대로다.
+    const trustedHandshake = options.trustedAppOrigin ?? null;
+    const isTrustedAppConnect = trustedHandshake !== null
+      && event.data?.type === 'rhwp-connect'
+      && isTrustedAppConnectNonce(event.data.nonce, trustedHandshake.nonce);
     if (
       event.source !== options.parentWindow
-      || (!isUsableParentOrigin(event.origin) && !isTopLevelLegacyRequest)
+      || (!isUsableParentOrigin(event.origin) && !isTopLevelLegacyRequest && !isTrustedAppConnect)
     ) {
       releasePorts(transferredPorts);
       return;
@@ -206,6 +229,9 @@ export function installEmbedRuntime(options: EmbedRuntimeOptions): () => void {
       }
       ports.add(port);
       const capabilities = event.data.capabilities;
+      // connect 에 실려 온 nonce 는 그대로 rhwp-connected 로 되돌린다 — trusted-app
+      // handshake 의 SDK 쪽 확인용. nonce 없는 기존 연결은 종전과 같은 envelope 이다.
+      const echoNonce = isTrustedNonceShape(event.data.nonce) ? event.data.nonce : undefined;
       const subscriptions: EventSubscriptions = {};
       if (capabilities.includes('command-error-v1') && options.subscribeCommandError) {
         subscriptions.commandError = options.subscribeCommandError;
@@ -222,6 +248,7 @@ export function installEmbedRuntime(options: EmbedRuntimeOptions): () => void {
         capabilities,
         options.handlers,
         subscriptions,
+        echoNonce,
       );
       binding = { origin: event.origin, sessionId: event.data.sessionId, port, offEvents };
       return;

@@ -20,6 +20,14 @@ const EVENT_CAPABILITIES = {
 const LONG_RUNNING_METHODS = new Set([
   'loadFile', 'getFontDecisionTrace', 'exportHwp', 'exportHwpVerify', 'exportHwpx', 'exportHml',
 ]);
+/**
+ * trustedAppOrigin 옵션을 쓸 수 있는 studio URL 스킴. 기본 모드는 여전히 HTTP(S)만 받는다.
+ * WKWebView 의 `tauri://localhost` 같은 non-special 스킴은 origin 직렬화가 "null" 이라
+ * origin 문자열 비교가 불가능하므로, 이 모드에서는 origin 대신 source+nonce 로 검증한다.
+ */
+const TRUSTED_APP_PROTOCOLS = new Set(['tauri:', 'http:', 'https:']);
+/** trusted nonce 를 studio URL fragment 에 실을 때 쓰는 마커. studio 의 protocol.ts 와 짝을 이룬다. */
+export const TRUSTED_NONCE_PARAM = 'rhwp-trusted';
 
 export function requestTimeoutFor(method, configuredTimeout) {
   if (configuredTimeout != null) return configuredTimeout;
@@ -34,6 +42,31 @@ function sessionId() {
   }
   const bytes = secureRandom.getRandomValues(new Uint8Array(16));
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * trusted-app 임베드 세션 묶음용 nonce. sessionId 와 같은 안전한 난수원으로 32 hex 를
+ * 만든다 — randomUUID 의 하이픈을 쓰지 않는다(studio 가 fragment 에서 `[A-Za-z0-9]` 로
+ *만 추출하므로 nonce 문자 집합은 영숫자로 유지한다).
+ */
+export function trustedEmbedNonce() {
+  const secureRandom = globalThis.crypto;
+  if (typeof secureRandom?.getRandomValues !== 'function') {
+    throw new Error('Secure random generation is unavailable');
+  }
+  const bytes = secureRandom.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * studio URL 의 fragment 끝에 `#rhwp-trusted=<nonce>` 를 붙인 URL을 만든다.
+ * 기존 fragment 가 있으면 `&` 로 이어 붙인다(기존 hash 값을 지우지 않는다).
+ */
+export function withTrustedNonceFragment(studioUrl, nonce) {
+  const url = new URL(studioUrl, globalThis.location?.href);
+  const marker = `${TRUSTED_NONCE_PARAM}=${nonce}`;
+  url.hash = url.hash ? `${url.hash}&${marker}` : marker;
+  return url.href;
 }
 
 function copiedBinary(value) {
@@ -74,10 +107,27 @@ export class EditorTransport {
   constructor(iframe, studioUrl, options = {}) {
     this._iframe = iframe;
     const targetUrl = new URL(studioUrl, globalThis.location?.href);
-    if (targetUrl.protocol !== 'http:' && targetUrl.protocol !== 'https:') {
-      throw new Error('studioUrl must use HTTP(S)');
+    this._trusted = options.trustedAppOrigin === true;
+    if (this._trusted) {
+      if (!TRUSTED_APP_PROTOCOLS.has(targetUrl.protocol)) {
+        throw new Error(`trustedAppOrigin requires a tauri:/HTTP(S) studioUrl, got ${targetUrl.protocol}`);
+      }
+      if (typeof options.trustedNonce !== 'string' || options.trustedNonce.length < 16) {
+        throw new Error('trustedAppOrigin requires a trustedNonce of at least 16 characters');
+      }
+      this._nonce = options.trustedNonce;
+    } else {
+      if (targetUrl.protocol !== 'http:' && targetUrl.protocol !== 'https:') {
+        throw new Error('studioUrl must use HTTP(S)');
+      }
+      this._nonce = null;
     }
     this._targetOrigin = targetUrl.origin;
+    // opaque origin(non-special 스킴)은 origin 문자열 매칭이 불가능하다 — trusted 모드에서만
+    // '*' 로 보내고, studio 쪽이 event.source + nonce 로 받는다. http(s) 는 종전대로 exact origin.
+    this._postTargetOrigin = this._trusted && targetUrl.protocol !== 'http:' && targetUrl.protocol !== 'https:'
+      ? '*'
+      : this._targetOrigin;
     this._window = options.window || window;
     this._requestTimeoutMs = options.requestTimeoutMs;
     this._handshakeTimeoutMs = options.handshakeTimeoutMs ?? 1000;
@@ -101,11 +151,20 @@ export class EditorTransport {
     return new Promise((resolve, reject) => {
       this._connectResolve = resolve;
       this._connectReject = reject;
-      this._connectTimer = setTimeout(() => this._useLegacy(), this._handshakeTimeoutMs);
-      this._iframe.contentWindow.postMessage({
+      // trusted 모드는 legacy 폴백이 없다 — nonce echo가 오지 않으면 명시적으로 실패한다.
+      this._connectTimer = setTimeout(() => {
+        if (this._trusted) {
+          this._rejectConnect(new Error('Trusted-app handshake timeout: studio did not echo the trusted nonce'));
+          return;
+        }
+        this._useLegacy();
+      }, this._handshakeTimeoutMs);
+      const connectMessage = {
         type: 'rhwp-connect', version: PROTOCOL_VERSION, sessionId: this._sessionId,
         capabilities: CAPABILITIES,
-      }, this._targetOrigin, [channel.port2]);
+      };
+      if (this._trusted) connectMessage.nonce = this._nonce;
+      this._iframe.contentWindow.postMessage(connectMessage, this._postTargetOrigin, [channel.port2]);
     });
   }
 
@@ -175,7 +234,10 @@ export class EditorTransport {
     if (message?.type === 'rhwp-connected'
         && message.version === PROTOCOL_VERSION
         && message.sessionId === this._sessionId
-        && message.capabilities?.includes('transferable-array-buffer')) {
+        && message.capabilities?.includes('transferable-array-buffer')
+        // trusted 모드는 MessageChannel handshake 에 nonce 되돌림을 요구한다 — 없거나 틀린
+        // echo는 응답하지 않는다(handshake timeout이 실패로 마무리한다).
+        && (!this._trusted || message.nonce === this._nonce)) {
       clearTimeout(this._connectTimer);
       this._peerCapabilities = new Set(message.capabilities);
       const resolve = this._connectResolve;
@@ -273,7 +335,7 @@ export class EditorTransport {
   }
 
   _useLegacy() {
-    if (this._destroyed || !this._connectResolve) return;
+    if (this._destroyed || !this._connectResolve || this._trusted) return;
     this._port && (this._port.onmessage = null);
     this._port?.close();
     this._port = null;

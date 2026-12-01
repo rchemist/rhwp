@@ -5,6 +5,16 @@
 export interface EditorOptions {
   /** rhwp-studio HTTP(S) URL. file:, data:, browser extension 등 opaque origin은 지원하지 않음 */
   studioUrl?: string;
+  /**
+   * 같은 앱 번들에서 서브되는 studio를 커스텀 스킴 origin(예: Tauri WKWebView의
+   * tauri://localhost)으로 심을 때만 true. 이때 studioUrl 스킴은 tauri:/HTTP(S)만 허용된다.
+   * non-special 스킴은 origin 직렬화가 "null"이라 origin 검증 대신 안전한 난수 nonce로
+   * 세션을 묶는다 — nonce는 iframe URL fragment(#rhwp-trusted=…)와 첫 connect 메시지에
+   * 함께 실려 가고, studio가 MessageChannel handshake(rhwp-connected)에 되돌려 보내는 것을
+   * SDK가 확인한 뒤 port로만 통신한다. trusted 모드에서는 legacy 폴백이 없다.
+   * 호스트와 studio가 다른 출처일 수 있는 웹 호스팅 임베드에서는 켜지 않는다.
+   */
+  trustedAppOrigin?: boolean;
   /** 문서 단위 renderer 요청. 기본값은 canvas2d이며 auto/CanvasKit 명시 선택도 지원함 */
   renderer?: 'auto' | 'canvas2d' | 'canvaskit';
   /** iframe 너비 (기본: '100%') */

@@ -116,6 +116,7 @@ import { CENTER_ZOOM_ANCHOR } from '@/view/zoom-anchor';
 import { withBusyCursor } from '@/view/busy-cursor';
 import { formatPageIndicator } from '@/view/page-indicator';
 import { installEmbedRuntime } from '@/embed/runtime';
+import { trustedAppHandshakeFromLocation } from '@/embed/protocol';
 import { subscribeFieldChanges } from '@/embed/field-events';
 import type { EmbedRendererRuntimeRequestV1 } from '@/embed/rpc-router';
 import { enrichFontDecisionTrace } from '@/core/font-decision-trace';
@@ -2311,6 +2312,9 @@ void initPromise.then(() => {
 installEmbedRuntime({
   hostWindow: window,
   parentWindow: window.parent,
+  // 커스텀 스킴 페이지(tauri://localhost 등)에서 같은 앱 번들 호스트의 opt-in nonce
+  // handshake 를 받는다. http(s) 페이지는 origin 검증 종전 동작(null)을 유지한다.
+  trustedAppOrigin: trustedAppHandshakeFromLocation(window.location),
   subscribeCommandError: (listener) => eventBus.on('command-error', listener),
   subscribeDocumentChanged: (listener) => eventBus.on('document-agent-changed', listener),
   subscribeFieldChanged: (listener) => {

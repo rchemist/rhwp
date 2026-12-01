@@ -7,6 +7,7 @@ import {
   isConnectMessage,
   isRequestEnvelope,
   isUsableParentOrigin,
+  trustedAppHandshakeFromLocation,
 } from '../src/embed/protocol.ts';
 import { routeEmbedRequest, type EmbedRpcHandlers } from '../src/embed/rpc-router.ts';
 import { installEmbedRuntime } from '../src/embed/runtime.ts';
@@ -1183,4 +1184,303 @@ test('embed router는 notifySaved fileName을 정규화해 핸들러로 전달�
   await routeEmbedRequest('notifySaved', { fileName: '' }, handlers);
 
   assert.deepEqual(received, [undefined, 'a.hwp', undefined, undefined]);
+});
+
+test('trustedAppHandshakeFromLocation는 커스텀 스킴 페이지에서만 nonce를 준다', () => {
+  const nonce = 'a'.repeat(32);
+  assert.deepEqual(
+    trustedAppHandshakeFromLocation({ protocol: 'tauri:', hash: `#rhwp-trusted=${nonce}` }),
+    { nonce },
+  );
+  // 기존 fragment 뒤에 & 로 이어 붙은 SDK nonce도 찾는다
+  assert.deepEqual(
+    trustedAppHandshakeFromLocation({
+      protocol: 'tauri:',
+      hash: `#renderer=canvaskit&rhwp-trusted=${nonce}`,
+    }),
+    { nonce },
+  );
+  assert.equal(trustedAppHandshakeFromLocation({ protocol: 'tauri:', hash: '' }), null);
+  assert.equal(trustedAppHandshakeFromLocation({ protocol: 'tauri:', hash: '#other=1' }), null);
+  assert.equal(
+    trustedAppHandshakeFromLocation({ protocol: 'tauri:', hash: '#rhwp-trusted=too-short' }),
+    null,
+  );
+  assert.equal(
+    trustedAppHandshakeFromLocation({ protocol: 'tauri:', hash: `#rhwp-trusted=${'a'.repeat(129)}` }),
+    null,
+  );
+  // http(s) 페이지는 origin 문자열 검증이 가능하므로 trusted handshake를 만들지 않는다
+  assert.equal(
+    trustedAppHandshakeFromLocation({ protocol: 'https:', hash: `#rhwp-trusted=${nonce}` }),
+    null,
+  );
+  assert.equal(
+    trustedAppHandshakeFromLocation({ protocol: 'http:', hash: `#rhwp-trusted=${nonce}` }),
+    null,
+  );
+});
+
+function rejectedPortSpy() {
+  return {
+    onmessage: null,
+    closed: false,
+    messages: [] as unknown[],
+    start() {},
+    postMessage(message: unknown) { this.messages.push(message); },
+    close() { this.closed = true; },
+  };
+}
+
+test('embed runtime은 trusted 옵션이 없으면 "null" origin connect를 거부한다', () => {
+  let messageListener: (event: MessageEvent) => void = () => {};
+  let readyCalls = 0;
+  const hostWindow = {
+    addEventListener(_type: string, listener: (event: MessageEvent) => void) {
+      messageListener = listener;
+    },
+    removeEventListener() {},
+  };
+  const parentWindow = { postMessage() {} };
+  const cleanup = installEmbedRuntime({
+    hostWindow: hostWindow as unknown as Window,
+    parentWindow: parentWindow as unknown as Window,
+    handlers: {
+      ready: async () => { readyCalls += 1; return true; },
+    } as EmbedRpcHandlers,
+  });
+  const connectPort = rejectedPortSpy();
+
+  try {
+    // WKWebView 의 tauri://localhost 처럼 origin 직렬화가 "null"인 부모 — 기본 동작은 거부다.
+    messageListener({
+      data: {
+        type: 'rhwp-connect', version: 1, sessionId: 'null-origin-default',
+        capabilities: ['transferable-array-buffer'],
+      },
+      source: parentWindow,
+      origin: 'null',
+      ports: [connectPort],
+    } as unknown as MessageEvent);
+
+    assert.equal(connectPort.closed, true);
+    assert.deepEqual(connectPort.messages, []);
+    assert.equal(readyCalls, 0);
+  } finally {
+    cleanup();
+  }
+});
+
+test('embed runtime은 trusted-app nonce handshake로 "null" origin 직계 부모를 받는다', async () => {
+  const nonce = 'c'.repeat(32);
+  let messageListener: (event: MessageEvent) => void = () => {};
+  const hostWindow = {
+    addEventListener(_type: string, listener: (event: MessageEvent) => void) {
+      messageListener = listener;
+    },
+    removeEventListener() {},
+  };
+  const parentWindow = { postMessage() {} };
+  const handlers: EmbedRpcHandlers = {
+    pageCount: async () => 7,
+  };
+  const cleanup = installEmbedRuntime({
+    hostWindow: hostWindow as unknown as Window,
+    parentWindow: parentWindow as unknown as Window,
+    handlers,
+    trustedAppOrigin: { nonce },
+  });
+  const channel = new MessageChannel();
+  const messages: unknown[] = [];
+  const received = new Promise<void>((resolve) => {
+    channel.port1.onmessage = ({ data }) => {
+      messages.push(data);
+      if (data.type === 'rhwp-connected') {
+        channel.port1.postMessage({
+          type: 'rhwp-request', version: 1, sessionId: 'trusted-app',
+          id: 4, method: 'pageCount', params: {},
+        });
+      } else {
+        resolve();
+      }
+    };
+  });
+  channel.port1.start();
+
+  try {
+    messageListener({
+      data: {
+        type: 'rhwp-connect', version: 1, sessionId: 'trusted-app',
+        capabilities: ['transferable-array-buffer'], nonce,
+      },
+      source: parentWindow,
+      origin: 'null',
+      ports: [channel.port2],
+    } as unknown as MessageEvent);
+    await received;
+
+    // nonce 되돌림이 포함된 rhwp-connected 와 port 위의 요청 응답까지 온전히 동작한다
+    assert.deepEqual(messages, [
+      {
+        type: 'rhwp-connected', version: 1, sessionId: 'trusted-app',
+        capabilities: EMBED_CAPABILITIES, nonce,
+      },
+      { type: 'rhwp-response', version: 1, sessionId: 'trusted-app', id: 4, result: 7 },
+    ]);
+  } finally {
+    cleanup();
+    channel.port1.close();
+  }
+});
+
+test('embed runtime은 trusted-app 모드에서 틀린 nonce를 거부한다', () => {
+  const trustedNonce = 'a'.repeat(32);
+  let messageListener: (event: MessageEvent) => void = () => {};
+  let readyCalls = 0;
+  const hostWindow = {
+    addEventListener(_type: string, listener: (event: MessageEvent) => void) {
+      messageListener = listener;
+    },
+    removeEventListener() {},
+  };
+  const parentWindow = { postMessage() {} };
+  const cleanup = installEmbedRuntime({
+    hostWindow: hostWindow as unknown as Window,
+    parentWindow: parentWindow as unknown as Window,
+    handlers: {
+      ready: async () => { readyCalls += 1; return true; },
+    } as EmbedRpcHandlers,
+    trustedAppOrigin: { nonce: trustedNonce },
+  });
+
+  try {
+    const wrongNoncePort = rejectedPortSpy();
+    messageListener({
+      data: {
+        type: 'rhwp-connect', version: 1, sessionId: 'wrong-nonce',
+        capabilities: ['transferable-array-buffer'], nonce: 'b'.repeat(32),
+      },
+      source: parentWindow,
+      origin: 'null',
+      ports: [wrongNoncePort],
+    } as unknown as MessageEvent);
+    assert.equal(wrongNoncePort.closed, true);
+    assert.deepEqual(wrongNoncePort.messages, []);
+
+    // nonce를 맞게 실어 보내도 connect가 아니면 trusted 문이 열리지 않는다
+    messageListener({
+      data: {
+        type: 'rhwp-request', version: 1, sessionId: 'not-a-connect',
+        id: 1, method: 'ready', params: {}, nonce: trustedNonce,
+      },
+      source: parentWindow,
+      origin: 'null',
+      ports: [],
+    } as unknown as MessageEvent);
+    assert.equal(readyCalls, 0);
+  } finally {
+    cleanup();
+  }
+});
+
+test('embed runtime은 trusted-app 모드에서 직계 부모가 아닌 source를 거부한다', async () => {
+  const trustedNonce = 'a'.repeat(32);
+  let messageListener: (event: MessageEvent) => void = () => {};
+  let responses = 0;
+  const hostWindow = {
+    addEventListener(_type: string, listener: (event: MessageEvent) => void) {
+      messageListener = listener;
+    },
+    removeEventListener() {},
+  };
+  const parentWindow = { postMessage() {} };
+  const siblingWindow = { postMessage() { responses += 1; } };
+  const cleanup = installEmbedRuntime({
+    hostWindow: hostWindow as unknown as Window,
+    parentWindow: parentWindow as unknown as Window,
+    handlers: {} as EmbedRpcHandlers,
+    trustedAppOrigin: { nonce: trustedNonce },
+  });
+  const siblingPort = rejectedPortSpy();
+
+  try {
+    // nonce와 origin은 맞지만 sender가 studio의 직계 부모가 아니다
+    messageListener({
+      data: {
+        type: 'rhwp-connect', version: 1, sessionId: 'sibling-forge',
+        capabilities: ['transferable-array-buffer'], nonce: trustedNonce,
+      },
+      source: siblingWindow,
+      origin: 'null',
+      ports: [siblingPort],
+    } as unknown as MessageEvent);
+    assert.equal(siblingPort.closed, true);
+    assert.deepEqual(siblingPort.messages, []);
+    assert.equal(responses, 0);
+
+    // 직계 부모의 정상 connect는 계속 받는다 — 거부가 연결 자체를 망가뜨리지 않는다
+    const channel = new MessageChannel();
+    const connected = new Promise<unknown>((resolve) => {
+      channel.port1.onmessage = ({ data }) => resolve(data);
+      channel.port1.start();
+    });
+    messageListener({
+      data: {
+        type: 'rhwp-connect', version: 1, sessionId: 'parent-ok',
+        capabilities: ['transferable-array-buffer'], nonce: trustedNonce,
+      },
+      source: parentWindow,
+      origin: 'null',
+      ports: [channel.port2],
+    } as unknown as MessageEvent);
+    assert.deepEqual(await connected, {
+      type: 'rhwp-connected', version: 1, sessionId: 'parent-ok',
+      capabilities: EMBED_CAPABILITIES, nonce: trustedNonce,
+    });
+    channel.port1.close();
+  } finally {
+    cleanup();
+  }
+});
+
+test('embed runtime은 http(s) connect에 온 nonce를 rhwp-connected로 되돌린다', async () => {
+  const nonce = 'd'.repeat(32);
+  let messageListener: (event: MessageEvent) => void = () => {};
+  const hostWindow = {
+    addEventListener(_type: string, listener: (event: MessageEvent) => void) {
+      messageListener = listener;
+    },
+    removeEventListener() {},
+  };
+  const parentWindow = { postMessage() {} };
+  const cleanup = installEmbedRuntime({
+    hostWindow: hostWindow as unknown as Window,
+    parentWindow: parentWindow as unknown as Window,
+    handlers: {} as EmbedRpcHandlers,
+  });
+  const channel = new MessageChannel();
+  const connected = new Promise<unknown>((resolve) => {
+    channel.port1.onmessage = ({ data }) => resolve(data);
+    channel.port1.start();
+  });
+
+  try {
+    // http(s) 페이지는 origin 검증이 경계다 — 온 nonce는 검증 없이 되돌림만 한다
+    messageListener({
+      data: {
+        type: 'rhwp-connect', version: 1, sessionId: 'https-echo',
+        capabilities: ['transferable-array-buffer'], nonce,
+      },
+      source: parentWindow,
+      origin: 'https://host.example',
+      ports: [channel.port2],
+    } as unknown as MessageEvent);
+    assert.deepEqual(await connected, {
+      type: 'rhwp-connected', version: 1, sessionId: 'https-echo',
+      capabilities: EMBED_CAPABILITIES, nonce,
+    });
+  } finally {
+    cleanup();
+    channel.port1.close();
+  }
 });

@@ -9,7 +9,7 @@
  * 본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
  */
 
-import { EditorTransport } from './transport.js';
+import { EditorTransport, trustedEmbedNonce, withTrustedNonceFragment } from './transport.js';
 import {
   assertCapability,
   validateApplyTextCommand,
@@ -49,6 +49,16 @@ export async function createEditor(container, options = {}) {
   }
 
   let studioUrl = options.studioUrl || DEFAULT_STUDIO_URL;
+  // trusted-app 임베드(예: Tauri WKWebView 의 tauri://localhost). 호스트와 studio 가 같은
+  // 앱 번들에서 서브될 때만 쓴다 — origin 직렬화가 "null" 이 되는 non-special 스킴에서는
+  // origin 문자열 검증 대신 안전한 난수 nonce 로 세션을 묶는다. nonce 는 iframe URL
+  // fragment 와 첫 connect 메시지에 함께 실려 가고, studio 가 MessageChannel handshake
+  // 에 되돌려 보내는 것을 SDK 가 확인한다.
+  const trustedAppOrigin = options.trustedAppOrigin === true;
+  const trustedNonce = trustedAppOrigin ? trustedEmbedNonce() : null;
+  if (trustedAppOrigin) {
+    studioUrl = withTrustedNonceFragment(studioUrl, trustedNonce);
+  }
   if (options.renderer !== undefined) {
     if (!['auto', 'canvas2d', 'canvaskit'].includes(options.renderer)) {
       throw new TypeError(`Unsupported renderer: ${options.renderer}`);
@@ -78,6 +88,8 @@ export async function createEditor(container, options = {}) {
     transport = new EditorTransport(iframe, studioUrl, {
       requestTimeoutMs: options.requestTimeoutMs,
       handshakeTimeoutMs: options.handshakeTimeoutMs,
+      trustedAppOrigin,
+      trustedNonce,
     });
     await transport.connect();
     const editor = new RhwpEditor(iframe, transport);

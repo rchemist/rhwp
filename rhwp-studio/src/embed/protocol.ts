@@ -25,6 +25,8 @@ export interface EmbedConnectAttempt {
   version: number;
   sessionId: string;
   capabilities?: unknown;
+  /** trusted-app 모드: SDK 가 생성해 fragment+connect 메시지로 실어 온 nonce */
+  nonce?: unknown;
 }
 
 export interface EmbedConnectMessage {
@@ -32,6 +34,16 @@ export interface EmbedConnectMessage {
   version: typeof EMBED_PROTOCOL_VERSION;
   sessionId: string;
   capabilities: readonly string[];
+  nonce?: string;
+}
+
+/** `rhwp-connected` — handshake 수락. connect 에 실려 온 nonce 는 되돌려 보낸다. */
+export interface EmbedConnectAccepted {
+  type: 'rhwp-connected';
+  version: typeof EMBED_PROTOCOL_VERSION;
+  sessionId: string;
+  capabilities: readonly string[];
+  nonce?: string;
 }
 
 export interface EmbedRequestEnvelope {
@@ -116,4 +128,55 @@ export function isUsableParentOrigin(origin: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * trusted-app 임베드 nonce 를 URL fragment 에 실을 때 쓰는 마커. SDK transport.js 의
+ * TRUSTED_NONCE_PARAM 과 같은 값이다.
+ */
+export const TRUSTED_NONCE_PARAM = 'rhwp-trusted';
+
+/** trusted-app 임베드에서 기대하는 nonce (SDK 가 iframe URL fragment 로 실어 온 값). */
+export interface TrustedAppHandshake {
+  nonce: string;
+}
+
+const TRUSTED_NONCE_PATTERN = /^[A-Za-z0-9]{16,128}$/;
+
+/** nonce 모양 검사 — 되돌림(rhwp-connected)에도 같은 모양만 실어 보낸다. */
+export function isTrustedNonceShape(value: unknown): value is string {
+  return typeof value === 'string' && TRUSTED_NONCE_PATTERN.test(value);
+}
+
+/**
+ * studio 페이지 자체가 http(s)가 아닌 커스텀 스킴(예: tauri://localhost)일 때만
+ * trusted-app handshake 를 준비한다. http(s) 페이지는 origin 문자열 검증이 가능하므로
+ * 종전 동작을 유지하고 null 을 반환한다.
+ *
+ * SDK 는 nonce 를 iframe URL fragment(`#rhwp-trusted=<nonce>`, 기존 hash 뒤 `&` 이어붙임)와
+ * 첫 rhwp-connect 메시지에 함께 실어 보내고, studio 는 둘이 일치하고 sender 가 직계 부모
+ * 창일 때만 연결을 받는다.
+ */
+export function trustedAppHandshakeFromLocation(
+  location: { protocol: string; hash: string },
+): TrustedAppHandshake | null {
+  if (location.protocol === 'http:' || location.protocol === 'https:') return null;
+  // 값 뒤가 & 또는 끝이어야 한다 — 긴 nonce를 조용히 잘라 받지 않게 한다.
+  const pattern = new RegExp(`(?:^|#|&)${TRUSTED_NONCE_PARAM}=([A-Za-z0-9]{16,128})(?=&|$)`);
+  const match = pattern.exec(location.hash ?? '');
+  return match ? { nonce: match[1] } : null;
+}
+
+/**
+ * connect 메시지에 실려 온 nonce 가 기대값과 일치하는지 비교한다. 값이 같은 길이의 문자열일
+ * 때만 문자 단위로 비교해 길이로 값을 추측하는 일을 막는다(로컬 앱이라 위협이 크지 않지만
+ * 비용도 거의 없다).
+ */
+export function isTrustedAppConnectNonce(candidate: unknown, expected: string): boolean {
+  if (!isTrustedNonceShape(candidate) || candidate.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) {
+    diff |= candidate.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  return diff === 0;
 }
