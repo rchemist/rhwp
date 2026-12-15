@@ -303,7 +303,15 @@ function snapshotFormatState(): RhwpFormatStateV1 {
     return buildFormatState(null, null, false);
   }
   try {
-    return buildFormatState(inputHandler.getCharProperties(), inputHandler.getParaProperties(), true);
+    let styleName: string | null = null;
+    try {
+      styleName = inputHandler.getStyleInfoAtCursor().name;
+    } catch {
+      // 스타일을 못 읽어도 나머지 서식은 보낸다.
+    }
+    return buildFormatState(
+      inputHandler.getCharProperties(), inputHandler.getParaProperties(), true, styleName,
+    );
   } catch {
     return buildFormatState(null, null, true);
   }

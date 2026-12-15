@@ -270,7 +270,7 @@ export function validateFormatState(value, code = 'INVALID_RESPONSE') {
   const state = record(value, 'format state', code);
   exactKeys(state, [
     'schemaVersion', 'hasDocument', 'bold', 'italic', 'underline', 'strikethrough',
-    'fontFamily', 'fontSizePt', 'textColor', 'highlightColor',
+    'styleName', 'fontFamily', 'fontSizePt', 'textColor', 'highlightColor',
     'align', 'lineSpacing', 'bullet', 'numbering',
   ], 'format state', code);
   if (state.schemaVersion !== 1) {
@@ -279,6 +279,9 @@ export function validateFormatState(value, code = 'INVALID_RESPONSE') {
   boolean(state.hasDocument, 'format state hasDocument', code);
   for (const key of ['bold', 'italic', 'underline', 'strikethrough', 'bullet', 'numbering']) {
     boolean(state[key], `format state ${key}`, code);
+  }
+  if (state.styleName !== null && typeof state.styleName !== 'string') {
+    throw contractError(code, 'format state styleName must be a string or null');
   }
   if (state.fontFamily !== null && typeof state.fontFamily !== 'string') {
     throw contractError(code, 'format state fontFamily must be a string or null');

@@ -20,6 +20,8 @@ export interface RhwpFormatStateV1 {
   italic: boolean;
   underline: boolean;
   strikethrough: boolean;
+  /** 캐럿 문단의 스타일 이름(예: 바탕글, 없으면 null). */
+  styleName: string | null;
   /** 글꼴 이름(없으면 null). */
   fontFamily: string | null;
   /** 글자 크기 pt(없으면 null). */
@@ -74,6 +76,7 @@ export function buildFormatState(
   char: CharProperties | null,
   para: ParaProperties | null,
   hasDocument: boolean,
+  styleName: string | null = null,
 ): RhwpFormatStateV1 {
   const c: CharProperties = char ?? {};
   const p: ParaProperties = para ?? {};
@@ -85,6 +88,7 @@ export function buildFormatState(
       italic: false,
       underline: false,
       strikethrough: false,
+      styleName: null,
       fontFamily: null,
       fontSizePt: null,
       textColor: null,
@@ -103,6 +107,7 @@ export function buildFormatState(
     italic: c.italic === true,
     underline: c.underline === true,
     strikethrough: c.strikethrough === true,
+    styleName: typeof styleName === 'string' && styleName.length > 0 ? styleName : null,
     fontFamily: asFontFamily(c),
     fontSizePt: typeof c.fontSize === 'number' && Number.isFinite(c.fontSize)
       ? Math.round(c.fontSize) / 100

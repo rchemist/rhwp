@@ -15,6 +15,7 @@ test('서식 상태는 글자·문단 값을 호스트 단위로 묶는다', () 
     },
     { alignment: 'justify', lineSpacing: 160, headType: 'None' },
     true,
+    '바탕글',
   );
   assert.deepEqual(state, {
     schemaVersion: 1,
@@ -23,6 +24,7 @@ test('서식 상태는 글자·문단 값을 호스트 단위로 묶는다', () 
     italic: false,
     underline: true,
     strikethrough: false,
+    styleName: '바탕글',
     fontFamily: '나눔명조',
     fontSizePt: 10.5,
     textColor: '#1D1D1F',
@@ -39,6 +41,7 @@ test('서식 상태는 글머리표·번호와 비어 있는 값을 가른다', 
   assert.equal(bullet.bullet, true);
   assert.equal(bullet.numbering, false);
   assert.equal(bullet.fontFamily, null);
+  assert.equal(bullet.styleName, null);
   assert.equal(bullet.fontSizePt, null);
   assert.equal(bullet.align, null);
 
@@ -46,6 +49,7 @@ test('서식 상태는 글머리표·번호와 비어 있는 값을 가른다', 
   assert.equal(empty.hasDocument, false);
   assert.equal(empty.bold, false);
   assert.equal(empty.align, null);
+  assert.equal(empty.styleName, null);
 
   // 어긋난 값은 버리지 않고 비운다(조회 실패가 막대 전체를 깨지 않게).
   const odd = buildFormatState(

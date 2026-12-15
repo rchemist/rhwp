@@ -2785,6 +2785,21 @@ export class InputHandler {
     }
   }
 
+  /**
+   * 커서 문단의 스타일(id·이름). 표 칸 안이면 칸 문단의 스타일을 읽는다.
+   * 조회가 던지면(문서 없음·위치 초과) 호출부가 잡는다.
+   */
+  getStyleInfoAtCursor(): { id: number; name: string } {
+    const pos = this.cursor.getPosition();
+    const inCell = !this.cursor.isInFootnote() && pos.parentParaIndex !== undefined;
+    return inCell
+      ? this.wasm.getCellStyleAt(
+          pos.sectionIndex, pos.parentParaIndex!, pos.controlIndex!,
+          pos.cellIndex!, pos.cellParaIndex!,
+        )
+      : this.wasm.getStyleAt(pos.sectionIndex, pos.paragraphIndex);
+  }
+
   /** 커서 위치 서식 상태를 Toolbar에 알린다 */
   private emitCursorFormatState(): void {
     if (!this.active) return;
@@ -2807,13 +2822,7 @@ export class InputHandler {
 
       // 스타일 드롭다운 갱신용
       try {
-        const styleInfo = inCell
-          ? this.wasm.getCellStyleAt(
-              pos.sectionIndex, pos.parentParaIndex!, pos.controlIndex!,
-              pos.cellIndex!, pos.cellParaIndex!,
-            )
-          : this.wasm.getStyleAt(pos.sectionIndex, pos.paragraphIndex);
-        this.eventBus.emit('cursor-style-changed', styleInfo);
+        this.eventBus.emit('cursor-style-changed', this.getStyleInfoAtCursor());
       } catch { /* 스타일 조회 실패 시 무시 */ }
 
       // 셀 영역 정보 (눈금자 셀 너비 표시용)

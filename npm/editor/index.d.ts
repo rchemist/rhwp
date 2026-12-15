@@ -323,7 +323,7 @@ export type RhwpFormatAlignV1 = 'left' | 'center' | 'right' | 'justify' | 'distr
 
 /**
  * 캐럿 자리 서식 상태(`format-state-v1`). 서식 막대 표시용: 굵기·기울임·밑줄·취소선,
- * 글꼴 이름, 글자 크기(pt), 글자색·형광펜색(`#RRGGBB`), 문단 맞춤·줄 간격, 글머리표·번호.
+ * 문단 스타일 이름, 글꼴 이름, 글자 크기(pt), 글자색·형광펜색(`#RRGGBB`), 문단 맞춤·줄 간격, 글머리표·번호.
  * 문서가 없으면 hasDocument=false이고 나머지 값은 비어 있다
  */
 export interface RhwpFormatStateV1 {
@@ -333,6 +333,8 @@ export interface RhwpFormatStateV1 {
   italic: boolean;
   underline: boolean;
   strikethrough: boolean;
+  /** 캐럿 문단의 스타일 이름(예: 바탕글) */
+  styleName: string | null;
   fontFamily: string | null;
   fontSizePt: number | null;
   textColor: string | null;

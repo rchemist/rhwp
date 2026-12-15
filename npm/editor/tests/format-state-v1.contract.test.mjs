@@ -13,6 +13,7 @@ function editorHarness({ capabilities = ['format-state-v1'], formatState } = {})
     italic: false,
     underline: false,
     strikethrough: false,
+    styleName: '바탕글',
     fontFamily: '나눔명조',
     fontSizePt: 10,
     textColor: '#000000',
@@ -50,6 +51,7 @@ const changed = {
     italic: true,
     underline: false,
     strikethrough: false,
+    styleName: null,
     fontFamily: null,
     fontSizePt: null,
     textColor: null,
@@ -65,6 +67,7 @@ test('서식 상태 조회는 capability와 strict payload를 사용한다', asy
   const { editor } = editorHarness();
   const state = await editor.getFormatState();
   assert.equal(state.bold, true);
+  assert.equal(state.styleName, '바탕글');
   assert.equal(state.fontFamily, '나눔명조');
   assert.equal(state.fontSizePt, 10);
   assert.equal(state.align, 'justify');
@@ -125,6 +128,7 @@ test('문서가 없으면 hasDocument=false로 온다', async () => {
     italic: false,
     underline: false,
     strikethrough: false,
+    styleName: null,
     fontFamily: null,
     fontSizePt: null,
     textColor: null,
