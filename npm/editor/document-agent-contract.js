@@ -320,6 +320,31 @@ export function validateFormatChangedEvent(value) {
   return event;
 }
 
+/** 쪽 이동 결과(`page-nav-v1`). */
+export function validateGotoPageResult(value) {
+  const code = 'INVALID_RESPONSE';
+  const result = record(value, 'goto page result', code);
+  exactKeys(result, ['moved'], 'goto page result', code);
+  boolean(result.moved, 'goto page result moved', code);
+  return result;
+}
+
+/** 보이는 쪽 변경 이벤트(`page-nav-v1`). page는 0부터, pageCount는 전체 쪽 수. */
+export function validatePageChangedEvent(value) {
+  const code = 'INVALID_RESPONSE';
+  const event = record(value, 'page changed event', code);
+  exactKeys(event, ['schemaVersion', 'page', 'pageCount'], 'page changed event', code);
+  if (event.schemaVersion !== 1) {
+    throw contractError(code, 'page changed event schemaVersion must be 1');
+  }
+  for (const key of ['page', 'pageCount']) {
+    if (!Number.isSafeInteger(event[key]) || event[key] < 0) {
+      throw contractError(code, `page changed event ${key} must be a non-negative integer`);
+    }
+  }
+  return event;
+}
+
 /** 호스트가 대신 받은 단축키 이벤트(`host-shortcut-v1`). */
 export function validateHostShortcutEvent(value) {
   const code = 'INVALID_RESPONSE';

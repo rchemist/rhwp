@@ -481,6 +481,8 @@ let embedSubscribeContentChanged:
   ((listener: (payload: unknown) => void) => () => void) | null = null;
 let embedSubscribeFormatChanged:
   ((listener: (payload: unknown) => void) => () => void) | null = null;
+let embedSubscribePageChanged:
+  ((listener: (payload: unknown) => void) => () => void) | null = null;
 
 if (chromeMode === 'embed') {
   // 호스트 소유 단축키(host-shortcut-v1) 라우터. 연결이 hostShortcuts 를 선언하면
@@ -531,6 +533,25 @@ if (chromeMode === 'embed') {
         // 호스트 통지가 studio 편집을 막지 않는다.
       }
     });
+  // 보이는 쪽 변경(page-nav-v1). 상태 표시줄과 같은 `current-page-changed`에서 받되,
+  // 그 이벤트는 스크롤 갱신마다 나므로 쪽·쪽 수가 바뀔 때만 보낸다(구독자마다 따로).
+  embedSubscribePageChanged = (listener) => {
+    let lastPage = -1;
+    let lastCount = -1;
+    return eventBus.on('current-page-changed', (page, total) => {
+      const p = page as number;
+      const n = total as number;
+      if (!Number.isSafeInteger(p) || !Number.isSafeInteger(n) || p < 0 || n < 0) return;
+      if (p === lastPage && n === lastCount) return;
+      lastPage = p;
+      lastCount = n;
+      try {
+        listener({ schemaVersion: 1, page: p, pageCount: n });
+      } catch {
+        // 호스트 통지가 studio 화면을 막지 않는다.
+      }
+    });
+  };
 }
 
 // 상태 바 요소
@@ -2407,6 +2428,9 @@ installEmbedRuntime({
   ...(embedSubscribeFormatChanged
     ? { subscribeFormatChanged: embedSubscribeFormatChanged }
     : {}),
+  ...(embedSubscribePageChanged
+    ? { subscribePageChanged: embedSubscribePageChanged }
+    : {}),
   handlers: {
     async ready() {
       await initPromise;
@@ -2523,6 +2547,10 @@ installEmbedRuntime({
     },
     async automationContext() { await initPromise; return automation.getContext(); },
     async automationFormatState() { await initPromise; return snapshotFormatState(); },
+    async automationGotoPage(page) {
+      await initPromise;
+      return { moved: canvasView?.gotoPage(page) ?? false };
+    },
     async pluginList() { await initPromise; return plugins.list(); },
     async pluginLoad(id) { await initPromise; return plugins.load(id); },
     async pluginUnload(id) { await initPromise; await plugins.unload(id); return { ok: true }; },

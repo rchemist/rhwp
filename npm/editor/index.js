@@ -21,6 +21,8 @@ import {
   validateFocusTargetResult,
   validateFormatChangedEvent,
   validateFormatState,
+  validateGotoPageResult,
+  validatePageChangedEvent,
   validateHostShortcutEvent,
   validateRevertTextCommand,
   validateSelectionContext,
@@ -139,6 +141,8 @@ export class RhwpEditor {
     this._offHostShortcut = null;
     this._formatChangedListeners = new Set();
     this._offFormatChanged = null;
+    this._pageChangedListeners = new Set();
+    this._offPageChanged = null;
     this._lastDocumentEpoch = null;
     this._lastDocumentChangeSeq = null;
     // contentChanged 만의 신선도 — 같은 문서 안에서는 같은 changeSeq 의 반복도 유효하다
@@ -552,6 +556,49 @@ export class RhwpEditor {
       if (this._formatChangedListeners.size === 0) {
         this._offFormatChanged?.();
         this._offFormatChanged = null;
+      }
+    };
+  }
+
+  /**
+   * 쪽으로 이동합니다(`page-nav-v1`). page는 0부터입니다.
+   * 없는 쪽이거나 문서가 없으면 `{ moved: false }` 를 돌려줍니다.
+   */
+  async gotoPage(page) {
+    assertCapability(this._transport, 'page-nav-v1');
+    if (!Number.isSafeInteger(page) || page < 0) {
+      throw new TypeError('page must be a non-negative safe integer');
+    }
+    return validateGotoPageResult(await this._request('automation.gotoPage', { page }));
+  }
+
+  /**
+   * 보이는 쪽 변경(`page-nav-v1`)을 구독합니다. 스크롤·쪽 이동으로 화면의 현재 쪽이나
+   * 전체 쪽 수가 바뀔 때 `{ schemaVersion: 1, page, pageCount }` 로 받습니다(page는 0부터).
+   * 생산자는 embed 프로파일에서만 심습니다(`onFormatChanged` 와 같은 모양).
+   */
+  onPageChanged(listener) {
+    assertCapability(this._transport, 'page-nav-v1');
+    if (typeof listener !== 'function') throw new TypeError('listener must be a function');
+    this._pageChangedListeners.add(listener);
+    if (!this._offPageChanged) {
+      this._offPageChanged = this._transport.on('pageChanged', (payload) => {
+        let event;
+        try {
+          event = validatePageChangedEvent(payload);
+        } catch {
+          return;
+        }
+        for (const subscriber of this._pageChangedListeners) {
+          try { subscriber(event); } catch { /* 한 listener가 다른 listener를 막지 않는다. */ }
+        }
+      });
+    }
+    return () => {
+      this._pageChangedListeners.delete(listener);
+      if (this._pageChangedListeners.size === 0) {
+        this._offPageChanged?.();
+        this._offPageChanged = null;
       }
     };
   }

@@ -55,6 +55,8 @@ export interface EmbedRpcHandlers {
   getSelectionContext(): Promise<RhwpSelectionContextV1>;
   /** 캐럿 자리 서식 상태(`format-state-v1`). 문서가 없으면 hasDocument=false로 답한다. */
   automationFormatState(): Promise<unknown>;
+  /** 쪽 이동(`page-nav-v1`). page는 0부터. 없는 쪽이거나 문서가 없으면 moved=false. */
+  automationGotoPage(page: number): Promise<{ moved: boolean }>;
   applyTextCommand(command: RhwpApplyTextCommandV1): Promise<RhwpTextCommandReceiptV1>;
   revertTextCommand(command: RhwpRevertTextCommandV1): Promise<RhwpTextCommandReceiptV1>;
   focusTarget(target: RhwpBodyParagraphTargetV1): Promise<{ focused: boolean; page: number }>;
@@ -217,6 +219,14 @@ export async function routeEmbedRequest(
     case 'automation.formatState':
       assertEmptyParams(params, 'automation.formatState params');
       return handlers.automationFormatState();
+    case 'automation.gotoPage': {
+      assertOnlyKeys(params, ['page'], 'automation.gotoPage params');
+      const page = params.page;
+      if (!Number.isSafeInteger(page) || (page as number) < 0) {
+        throw new Error('page must be a non-negative safe integer');
+      }
+      return handlers.automationGotoPage(page as number);
+    }
     case 'plugin.list': return handlers.pluginList();
     case 'plugin.load': return handlers.pluginLoad(asId(params.id));
     case 'plugin.unload': return handlers.pluginUnload(asId(params.id));

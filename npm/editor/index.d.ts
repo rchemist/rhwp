@@ -351,6 +351,13 @@ export interface RhwpFormatChangedEventV1 {
   state: RhwpFormatStateV1;
 }
 
+/** 보이는 쪽 변경(`page-nav-v1`). page는 0부터 */
+export interface RhwpPageChangedEventV1 {
+  schemaVersion: 1;
+  page: number;
+  pageCount: number;
+}
+
 /** 누름틀 진입·이탈 이벤트(`field-focus-events-v1`). 밖으로 나오면 `inField:false` 만 온다 */
 export type RhwpFieldChangedEventV1 =
   | { schemaVersion: 1; inField: false }
@@ -438,6 +445,13 @@ export declare class RhwpEditor {
    * 자리에서 `{ schemaVersion: 1, state }` 로 온다. 생산자는 embed 프로파일에서만 심긴다
    */
   onFormatChanged(listener: (event: RhwpFormatChangedEventV1) => void): () => void;
+  /** 쪽 이동(`page-nav-v1`). page는 0부터, 없는 쪽이거나 문서가 없으면 moved=false */
+  gotoPage(page: number): Promise<{ moved: boolean }>;
+  /**
+   * 보이는 쪽 변경 구독(`page-nav-v1`). 스크롤·쪽 이동으로 현재 쪽이나 쪽 수가 바뀔 때 온다.
+   * 생산자는 embed 프로파일에서만 심긴다
+   */
+  onPageChanged(listener: (event: RhwpPageChangedEventV1) => void): () => void;
   /** iframe 엘리먼트를 반환합니다 */
   readonly element: HTMLIFrameElement;
   // ── 브리지 표면 ────────────────────────────────────────────────
