@@ -517,6 +517,10 @@ export interface MenuItemNode {
   label: string;
   enabled: boolean;
   submenu?: MenuItemNode[];
+  /** 켜짐 상태인 토글 항목(조판 부호·격자 보기 등). 켜졌을 때만 true로 온다 */
+  checked?: boolean;
+  /** 구분선. 이때 label은 빈 문자열, enabled는 false다 */
+  separator?: boolean;
 }
 
 export interface MenuNode {

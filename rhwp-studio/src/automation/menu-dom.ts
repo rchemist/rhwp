@@ -19,6 +19,7 @@ const SUB = '.md-sub';
 /** 서브메뉴의 실제 항목 컨테이너 — `.md-sub` 안에 따로 있다. */
 const SUB_PANEL = '.md-sub-panel';
 const LABEL = '.md-label';
+const SEP = '.md-sep';
 
 /** 항목 하나의 표시 이름. `.md-label` 이 없으면 요소 텍스트로 떨어진다. */
 function labelOf(el: Element): string {
@@ -29,6 +30,12 @@ function labelOf(el: Element): string {
 function readItems(container: Element, isEnabled: (id: string) => boolean): MenuItemNode[] {
   const nodes: MenuItemNode[] = [];
   for (const el of Array.from(container.children)) {
+    if (el.classList.contains(SEP.slice(1))) {
+      // 맨 앞·연속 구분선은 건너뛴다(숨긴 항목 때문에 남는 고아 구분선).
+      const last = nodes[nodes.length - 1];
+      if (last && !last.separator) nodes.push({ label: '', enabled: false, separator: true });
+      continue;
+    }
     if (el.classList.contains(SUB.slice(1))) {
       const body = el.querySelector(SUB_PANEL);
       nodes.push({
@@ -48,8 +55,12 @@ function readItems(container: Element, isEnabled: (id: string) => boolean): Menu
       // 마크업의 `disabled` 클래스는 드롭다운이 열릴 때만 갱신된다. 커맨드가 있으면 레지스트리
       // 판정을 그대로 쓰고, 없으면(구분선·안내 문구) 마크업을 따른다.
       enabled: commandId ? isEnabled(commandId) : !el.classList.contains('disabled'),
+      // 토글 커맨드는 켜짐 상태를 `.active`로 그린다(view.ts의 sync* 함수들).
+      ...(el.classList.contains('active') ? { checked: true } : {}),
     });
   }
+  // 끝에 남은 구분선은 버린다.
+  if (nodes[nodes.length - 1]?.separator) nodes.pop();
   return nodes;
 }
 

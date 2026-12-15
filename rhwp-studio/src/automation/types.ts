@@ -48,6 +48,10 @@ export interface MenuItemNode {
   enabled: boolean;
   /** `.md-sub` 하위 항목 */
   submenu?: MenuItemNode[];
+  /** 켜짐 상태인 토글 항목(조판 부호·격자 보기 등, 메뉴의 `.active`). 켜졌을 때만 true로 온다 */
+  checked?: boolean;
+  /** 구분선(`.md-sep`). 이때 label은 빈 문자열, enabled는 false다 */
+  separator?: boolean;
 }
 
 /** 메뉴에 항목을 심을 자리. `commandId` 는 `ext:` 접두사여야 한다. */
