@@ -87,6 +87,17 @@ export async function createEditor(container, options = {}) {
     }
   }
 
+  // 창 제어 초기값: 숨길 영역을 URL로도 넘겨 studio가 첫 페인트부터 숨기게 한다
+  // (chrome.set은 부팅 뒤에야 닿아 그 사이 메뉴·도구막대가 보였다 사라진다).
+  if (options.chrome && typeof options.chrome === 'object') {
+    const hide = ['menu', 'toolbar', 'statusbar'].filter((k) => options.chrome[k] === false);
+    if (hide.length > 0) {
+      const resolvedStudioUrl = new URL(studioUrl, document.baseURI);
+      resolvedStudioUrl.searchParams.set('chromeHide', hide.join(','));
+      studioUrl = resolvedStudioUrl.href;
+    }
+  }
+
   // iframe 생성
   const iframe = document.createElement('iframe');
   iframe.src = studioUrl;

@@ -47,4 +47,15 @@
   }
   root.dataset.toolboxBasic = toolbarBasic ? 'shown' : 'hidden';
   root.dataset.toolboxFormat = toolbarFormat ? 'shown' : 'hidden';
+  // 창 제어 초기값(?chromeHide=menu,toolbar,statusbar) — 임베드 호스트가 메뉴·도구막대를
+  // 숨길 때 번들 부팅 전 첫 페인트부터 숨긴다. main.ts가 부팅 때 실제 상태로 옮기고 지운다.
+  try {
+    const hide = new URLSearchParams(window.location.search).get('chromeHide');
+    if (hide) {
+      const keys = hide.split(',').filter((k) => k === 'menu' || k === 'toolbar' || k === 'statusbar');
+      if (keys.length > 0) root.dataset.chromeHide = keys.join(' ');
+    }
+  } catch {
+    /* 무시: 초기 숨김은 깜빡임 방지일 뿐이다 */
+  }
 })();

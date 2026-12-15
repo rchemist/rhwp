@@ -261,6 +261,20 @@ if (chromeModeRequest.unsupportedReason) {
   );
 }
 
+// 창 제어 초기값(?chromeHide=): theme-init.js가 첫 페인트부터 숨긴 것을 실제 상태로 옮긴다.
+{
+  const initialHide = document.documentElement.dataset.chromeHide;
+  if (initialHide) {
+    const keys = initialHide.split(' ');
+    setChromeVisibility({
+      ...(keys.includes('menu') ? { menu: false } : {}),
+      ...(keys.includes('toolbar') ? { toolbar: false } : {}),
+      ...(keys.includes('statusbar') ? { statusbar: false } : {}),
+    });
+    delete document.documentElement.dataset.chromeHide;
+  }
+}
+
 // ─── 커맨드 시스템 ─────────────────────────────
 const registry = new CommandRegistry();
 

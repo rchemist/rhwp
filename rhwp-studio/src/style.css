@@ -36,6 +36,11 @@
 .rhwp-chrome-no-toolbar #icon-toolbar,
 .rhwp-chrome-no-toolbar #style-bar { display: none; }
 .rhwp-chrome-no-status #status-bar { display: none; }
+/* 부팅 전 초기 숨김(?chromeHide=, public/theme-init.js). 부팅 후에는 위 클래스로 옮겨진다. */
+:root[data-chrome-hide~="menu"] #studio-header { display: none; }
+:root[data-chrome-hide~="toolbar"] #icon-toolbar,
+:root[data-chrome-hide~="toolbar"] #style-bar { display: none; }
+:root[data-chrome-hide~="statusbar"] #status-bar { display: none; }
 
 /* ── 도구 상자 보이기/숨기기 (보기 > 도구 상자) ──────────────
    숨김만 표현한다. 값은 저장된 설정에서 오고, public/theme-init.js 가 번들보다 먼저
