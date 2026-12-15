@@ -105,7 +105,7 @@ fn cross_page_run_fragments_intersect_the_same_logical_link() {
 }
 
 #[test]
-fn clipped_out_links_are_absent_and_unsupported_rotation_is_reported() {
+fn clipped_out_links_are_absent_and_rotated_links_cover_the_whole_run() {
     let mut core = blank("Wi😀X");
     core.insert_hyperlink_native(&HyperlinkTarget::body(0, 0), 1, 3, "https://example.com")
         .unwrap();
@@ -113,8 +113,21 @@ fn clipped_out_links_are_absent_and_unsupported_rotation_is_reported() {
     let hidden = synthetic_tree(run.clone(), BoundingBox::new(0.0, 50.0, 10.0, 10.0));
     assert!(core.hyperlinks_in_layer_tree(&hidden).unwrap().is_empty());
     run.rotation = 90.0;
+    let tree = synthetic_tree(run.clone(), BoundingBox::new(0.0, 0.0, 100.0, 100.0));
+    // 글자별 경계를 모르는 글자열은 쪽을 실패시키지 않고 글자열 경계 전체를 쓴다.
+    let links = core.hyperlinks_in_layer_tree(&tree).unwrap();
+    assert_eq!(links.len(), 1);
+    assert_eq!(
+        (links[0].rect.x, links[0].rect.y, links[0].rect.width, links[0].rect.height),
+        (10.0, 20.0, 65.0, 12.0)
+    );
+    // 표시값 치환(차례 채움 탭처럼 보이는 글자 수가 다른 경우)도 같다.
+    run.rotation = 0.0;
+    run.display_text = Some("Wi😀X......".into());
     let tree = synthetic_tree(run, BoundingBox::new(0.0, 0.0, 100.0, 100.0));
-    assert!(core.hyperlinks_in_layer_tree(&tree).is_err());
+    let links = core.hyperlinks_in_layer_tree(&tree).unwrap();
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].rect.width, 65.0);
 }
 
 fn tiny_svg(width: u32) -> String {

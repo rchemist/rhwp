@@ -265,12 +265,26 @@ impl DocumentCore {
                         if clipped_rect(*bbox, clip).is_none() {
                             continue;
                         }
+                        // 회전·세로쓰기·겹침·표시값 치환(차례의 채움 탭 등) 글자열은 글자별
+                        // 경계를 아직 계산하지 않는다. 그런 링크는 글자열 전체의 실제 그림
+                        // 경계를 클릭 영역으로 쓴다(책갈피 목적지와 같은 물러섬). 쪽 렌더를
+                        // 실패시키면 인쇄·PDF 전체가 막힌다.
                         if run.is_vertical
                             || run.rotation != 0.0
                             || run.char_overlap.is_some()
                             || run.display_or_text().chars().count() != count
                         {
-                            return Err(HwpError::RenderError("회전·세로쓰기·표시값 치환 링크의 출력 영역은 아직 지원하지 않습니다".into()));
+                            if let Some(rect) = clipped_rect(*bbox, clip) {
+                                links.push(PageHyperlink {
+                                    target: target.clone(),
+                                    field_id: field.field_id,
+                                    start,
+                                    end,
+                                    uri,
+                                    rect,
+                                });
+                            }
+                            continue;
                         }
                         // K1은 layout owner의 실제 경계, K0은 SVG/Skia와 같은 replay 경계를 사용한다.
                         let positions = run.replay_positions_for(run.display_or_text());
