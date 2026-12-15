@@ -1,3 +1,9 @@
+import {
+  PASSWORD_SAVE_CAPABILITY,
+  PasswordSaveError,
+  isPasswordSaveMethod,
+} from './password-save-contract.js';
+
 const PROTOCOL_VERSION = 1;
 const CAPABILITIES = [
   'transferable-array-buffer',
@@ -18,6 +24,7 @@ const CAPABILITIES = [
   'format-state-v1',
   // 쪽 이동 요청·보이는 쪽 변경 알림(위와 같은 협상 모양).
   'page-nav-v1',
+  PASSWORD_SAVE_CAPABILITY,
 ];
 /** 이벤트마다 협상돼야 하는 capability. 목록에 없는 이벤트는 버린다. */
 const EVENT_CAPABILITIES = {
@@ -42,6 +49,7 @@ const HOST_SHORTCUT_IDS = new Set([
 ]);
 const LONG_RUNNING_METHODS = new Set([
   'loadFile', 'getFontDecisionTrace', 'exportHwp', 'exportHwpVerify', 'exportHwpx', 'exportHml',
+  'exportPasswordProtectedDocument',
 ]);
 /**
  * trustedAppOrigin 옵션을 쓸 수 있는 studio URL 스킴. 기본 모드는 여전히 HTTP(S)만 받는다.
@@ -217,6 +225,9 @@ export class EditorTransport {
 
   request(method, params = {}) {
     if (this._destroyed) return Promise.reject(new Error('Editor destroyed'));
+    if (isPasswordSaveMethod(method) && (this._legacy || !this.supports(PASSWORD_SAVE_CAPABILITY))) {
+      return Promise.reject(new PasswordSaveError('UNSUPPORTED_CAPABILITY'));
+    }
     const id = ++this._nextId;
     const prepared = prepareParams(params);
     return new Promise((resolve, reject) => {
@@ -281,7 +292,8 @@ export class EditorTransport {
     if (message?.type === 'rhwp-connected'
         && message.version === PROTOCOL_VERSION
         && message.sessionId === this._sessionId
-        && message.capabilities?.includes('transferable-array-buffer')
+        && Array.isArray(message.capabilities)
+        && message.capabilities.includes('transferable-array-buffer')
         // trusted 모드는 MessageChannel handshake 에 nonce 되돌림을 요구한다 — 없거나 틀린
         // echo는 응답하지 않는다(handshake timeout이 실패로 마무리한다).
         && (!this._trusted || message.nonce === this._nonce)) {

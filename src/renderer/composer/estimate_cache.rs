@@ -138,7 +138,19 @@ fn run_fingerprint(hash: &mut u64, run: &super::ComposedTextRun) {
     }
     mix_u64(hash, u64::from(run.supplemental_metrics_blocked));
     mix_u64(hash, u64::from(run.inserted_control_text));
-    mix_u64(hash, run.space_metric as u64);
+    // SpaceMetric::Word가 값을 품게 되어(upstream v0.9.2) 판별값과 내용을 함께 섞는다.
+    mix_u64(
+        hash,
+        match run.space_metric {
+            crate::model::paragraph::SpaceMetric::Stored => 0,
+            crate::model::paragraph::SpaceMetric::HancomRegenerated => 1,
+            crate::model::paragraph::SpaceMetric::HalfCell => 2,
+            crate::model::paragraph::SpaceMetric::KoPubJustified => 3,
+            crate::model::paragraph::SpaceMetric::Word { latin, reduced } => {
+                4 | u64::from(latin) << 8 | u64::from(reduced) << 9
+            }
+        },
+    );
     mix_u64(hash, u64::from(run.regenerated_font_metrics));
 }
 

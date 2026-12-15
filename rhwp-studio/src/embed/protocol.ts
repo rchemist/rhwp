@@ -1,3 +1,5 @@
+import { PASSWORD_SAVE_CAPABILITY } from '../../../npm/editor/password-save-contract.js';
+
 export const EMBED_PROTOCOL_VERSION = 1 as const;
 export const EMBED_CAPABILITIES = [
   'transferable-array-buffer',
@@ -28,6 +30,7 @@ export const EMBED_CAPABILITIES = [
   'format-state-v1',
   // page-nav-v1: 쪽 이동 요청과 보이는 쪽 변경 알림(맥 작업대 쪽 목록용).
   'page-nav-v1',
+  PASSWORD_SAVE_CAPABILITY,
 ] as const;
 
 export interface EmbedConnectAttempt {
