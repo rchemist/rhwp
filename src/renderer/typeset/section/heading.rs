@@ -1,5 +1,7 @@
 //! 구역 문단 처리의 keep_heading_with_following_block 단계. 조건·예약·발행 순서를 유지한다.
-use crate::renderer::typeset::{PageItem, Paragraph, TypesetEngine, TypesetState};
+use crate::renderer::typeset::{
+    Control, MeasuredTable, PageItem, Paragraph, ResolvedStyleSet, TypesetEngine, TypesetState,
+};
 
 /// 저장 쪽 경계의 증거는 재조판 누적 좌표와 섞지 않는다.
 /// 줄 수·내용·셀 배치가 바뀐 원본 스냅샷은 현재 줄의 위치 증거가 아니다.
@@ -141,6 +143,105 @@ impl TypesetEngine {
                 }
             }
         };
+        Ok(())
+    }
+}
+
+/// 한 무리로 따라가는 '다음 문단과 함께' 문단의 상한. 쪽보다 긴 무리는 어차피 나뉜다.
+const MAX_KEPT_PARAGRAPHS: usize = 8;
+
+impl TypesetEngine {
+    /// 문단 모양 '다음 문단과 함께' — 이 문단(과 이어지는 같은 속성의 문단)이 다음 문단의
+    /// 첫 줄(표면 첫 행)과 같은 단에 들어가지 못하면 이 문단부터 다음 단·쪽으로 넘긴다.
+    ///
+    /// 저장 줄 위치가 쪽 안에서 두 문단을 이어 놓았으면(한/글이 함께 두었다) 손대지 않는다.
+    /// 편집해 다시 짠 줄은 쪽 끝을 넘어 누적되므로 그 증거가 되지 않는다.
+    pub(super) fn keep_with_next_paragraph_with_storage<S: crate::storage::Storage>(
+        &self,
+        st: &mut TypesetState,
+        para_idx: usize,
+        paragraphs: &[Paragraph],
+        styles: &ResolvedStyleSet,
+        measured_tables: &[MeasuredTable],
+        storage: &S,
+    ) -> Result<(), S::Error> {
+        if st.current_items.is_empty() || st.wrap_around_cs >= 0 {
+            return Ok(());
+        }
+        let style = |p: &Paragraph| styles.para_styles.get(p.para_shape_id as usize);
+        let keeps = |p: &Paragraph| style(p).is_some_and(|s| s.keep_with_next);
+        let line_px = |seg: &crate::model::paragraph::LineSeg| {
+            crate::renderer::hwpunit_to_px(
+                seg.line_height.saturating_add(seg.line_spacing),
+                self.dpi,
+            )
+        };
+        let Some(first) = paragraphs.get(para_idx).filter(|p| keeps(p)) else {
+            return Ok(());
+        };
+        // 무리의 첫 문단에서 한 번만 판단한다.
+        if para_idx > 0 && keeps(&paragraphs[para_idx - 1]) {
+            return Ok(());
+        }
+
+        let mut kept_px = 0.0;
+        let mut index = para_idx;
+        while let Some(p) = paragraphs.get(index).filter(|p| keeps(p)) {
+            if index - para_idx >= MAX_KEPT_PARAGRAPHS {
+                return Ok(());
+            }
+            let (before, after) =
+                style(p).map_or((0.0, 0.0), |s| (s.spacing_before, s.spacing_after));
+            kept_px += before + after + p.line_segs.iter().map(&line_px).sum::<f64>();
+            index += 1;
+        }
+        let Some(next) = paragraphs.get(index) else {
+            return Ok(());
+        };
+        let next_style = style(next);
+        if next_style.is_some_and(|s| s.page_break_before) {
+            return Ok(());
+        }
+
+        let body_h_hu = crate::renderer::px_to_hwpunit(st.layout.body_area.height, self.dpi);
+        if let (Some(first_vpos), Some(next_vpos)) =
+            (stored_row_position(first, 0), stored_row_position(next, 0))
+        {
+            let next_height = next.line_segs.first().map_or(0, |seg| seg.line_height);
+            if next_vpos > first_vpos && next_vpos.saturating_add(next_height) <= body_h_hu {
+                return Ok(());
+            }
+        }
+
+        // 뒤 문단에서 꼭 같이 있어야 하는 만큼: 표는 첫 행, 글은 첫 줄(외톨이 줄 보호면 두 줄).
+        let first_row_px = next
+            .controls
+            .iter()
+            .position(|c| matches!(c, Control::Table(_)))
+            .and_then(|control| {
+                measured_tables
+                    .iter()
+                    .find(|t| t.para_index == index && t.control_index == control)
+            })
+            .and_then(|t| t.row_heights.first().copied());
+        let lines = if next_style.is_some_and(|s| s.widow_orphan) {
+            2
+        } else {
+            1
+        };
+        let follow_px = next_style.map_or(0.0, |s| s.spacing_before)
+            + first_row_px
+                .unwrap_or_else(|| next.line_segs.iter().take(lines).map(&line_px).sum::<f64>());
+
+        let available = st.available_height();
+        let head_px = first.line_segs.iter().map(&line_px).sum::<f64>();
+        // 이 문단조차 안 들어가면 보통의 쪽 나눔이 처리하고, 새 단에도 안 들어갈 무리는 넘기지 않는다.
+        if st.current_height + head_px <= available
+            && st.current_height + kept_px + follow_px > available
+            && kept_px + follow_px <= available
+        {
+            st.advance_column_or_new_page_with_storage(storage)?;
+        }
         Ok(())
     }
 }

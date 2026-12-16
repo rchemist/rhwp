@@ -383,6 +383,14 @@ impl TypesetEngine {
             self.keep_heading_with_following_block_with_storage(
                 &mut st, para_idx, para, paragraphs, storage,
             )?;
+            self.keep_with_next_paragraph_with_storage(
+                &mut st,
+                para_idx,
+                paragraphs,
+                styles,
+                measured_tables,
+                storage,
+            )?;
 
             let absorbed_opening_blank =
                 super::paragraph::stored_lines::stored_blank_prefix_fits_reduced_frame(
