@@ -192,7 +192,8 @@ class AssistantView {
     } else if (proposal.tool === 'insert_equation') {
       card.append(line('ai-change-after', t('ai.change.equationLabel'), 'ins', proposal.inserted));
     } else if (['format_text', 'format_paragraph', 'set_list', 'apply_style', 'edit_table', 'run_command', 'format_cell',
-      'set_table_border', 'set_cell_size', 'insert_hyperlink', 'add_bookmark', 'insert_shape', 'new_page_number']
+      'set_table_border', 'set_cell_size', 'insert_hyperlink', 'add_bookmark', 'insert_shape', 'new_page_number',
+      'set_style_format']
       .includes(proposal.tool)) {
       const target = el('div', 'ai-change-line ai-change-target');
       target.append(document.createTextNode(proposal.prefix), el('mark', 'ai-change-mark', proposal.inserted),

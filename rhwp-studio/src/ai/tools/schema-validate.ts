@@ -29,7 +29,7 @@ export type PropertySchema =
   };
 
 export type ItemSchema =
-  | { type: 'string'; maxLength?: number }
+  | { type: 'string'; maxLength?: number; enum?: readonly string[] }
   | { type: 'array'; items: { type: 'string'; maxLength?: number }; maxItems?: number }
   | ToolSchema;
 
@@ -111,6 +111,7 @@ function checkItems(key: string, items: ItemSchema, field: readonly unknown[]): 
       if (typeof item !== 'string' || (items.maxLength !== undefined && item.length > items.maxLength)) {
         return `${at} 는 ${items.maxLength ?? ''}자 이하 문자열이어야 합니다.`;
       }
+      if (items.enum && !items.enum.includes(item)) return `${at} 는 ${items.enum.join(', ')} 중 하나여야 합니다.`;
     } else if (items.type === 'array') {
       if (!Array.isArray(item)) return `${at} 는 배열이어야 합니다.`;
       if (items.maxItems !== undefined && item.length > items.maxItems) return `${at} 는 ${items.maxItems}개 이하여야 합니다.`;

@@ -13,6 +13,7 @@ import type { AiToolCall, AiToolDef } from '../provider/types.ts';
 import { validateToolInput, type ToolSchema } from './schema-validate.ts';
 import { paragraphLengthFromPt } from '../../core/paragraph-spacing.ts';
 import { cleanDocumentText } from './untrusted.ts';
+import { styleProps, styleSpots, updateStyleFormat, type StyleMods } from './style-format.ts';
 
 const MAX_FIND_CHARS = 500;
 const MAX_NEW_PARAGRAPHS = 50;
@@ -98,6 +99,18 @@ export interface DocumentWriter {
   ensureDefaultBullet(bulletChar: string): number;
   ensureDefaultNumbering(): number;
   getStyleList(): string;
+  getStyleDetail(styleId: number): string;
+  /** 스타일의 글자·문단 모양을 바꾸고 그 모양을 그대로 쓰는 문단에 전한다. */
+  updateStyleShapes(styleId: number, charModsJson: string, paraModsJson: string): boolean;
+  getCellStyleAt(section: number, parentPara: number, controlIndex: number, cellIndex: number, cellPara: number): string;
+  getCellParagraphCount(section: number, parentPara: number, controlIndex: number, cellIndex: number): number;
+  getCharPropertiesAt(section: number, paragraph: number, offset: number): string;
+  getCellCharPropertiesAt(
+    section: number, parentPara: number, controlIndex: number, cellIndex: number, cellPara: number, offset: number,
+  ): string;
+  getCellParaPropertiesAt(
+    section: number, parentPara: number, controlIndex: number, cellIndex: number, cellPara: number,
+  ): string;
   getStyleAt(section: number, paragraph: number): string;
   applyStyle(section: number, paragraph: number, styleId: number): string;
   getParaPropertiesAt(section: number, paragraph: number): string;
@@ -170,7 +183,7 @@ export type WriteToolName =
   | 'replace_all' | 'format_cell' | 'page_setup'
   | 'set_table_border' | 'set_cell_size' | 'insert_hyperlink' | 'add_bookmark' | 'insert_equation' | 'set_columns'
   | 'insert_picture' | 'insert_textbox' | 'insert_shape' | 'new_page_number' | 'set_page_border' | 'insert_field'
-  | 'set_chart_data';
+  | 'set_chart_data' | 'set_style_format';
 
 /** 제안 하나. 화면은 `prefix + removed + suffix` 를 「전」, `prefix + inserted + suffix` 를 「후」로 보인다. */
 export interface WriteProposal {
@@ -321,6 +334,11 @@ const WRITE_SCHEMAS: Record<WriteToolName, ToolSchema> = {
               description: `Table rows of cell texts, all the same length (at most ${MAX_TABLE_COLUMNS} columns, ${MAX_TABLE_CELLS} cells).`,
             },
             header: { type: 'boolean', description: 'The first table row is a header row (bold, centred).' },
+            align: {
+              type: 'array', maxItems: MAX_TABLE_COLUMNS,
+              items: { type: 'string', enum: ['left', 'center', 'right'] },
+              description: 'Table only: alignment of each column, one per column. Default left.',
+            },
           },
           required: ['type'],
           additionalProperties: false,
@@ -328,6 +346,26 @@ const WRITE_SCHEMAS: Record<WriteToolName, ToolSchema> = {
       },
     },
     required: ['position', 'blocks'],
+    additionalProperties: false,
+  },
+  set_style_format: {
+    type: 'object',
+    properties: {
+      style: {
+        type: 'string', minLength: 1, maxLength: 100,
+        description: 'Name of a paragraph style in the document, for example 바탕글 (the body style), 본문 or 개요 1.',
+      },
+      fontSize: { type: 'number', minimum: 1, maximum: 300, description: 'Font size in points.' },
+      fontName: { type: 'string', minLength: 1, maxLength: 100, description: 'Font face name, for example 맑은 고딕.' },
+      bold: { type: 'boolean', description: 'Bold on or off.' },
+      lineSpacing: { type: 'integer', minimum: 50, maximum: 500, description: 'Line spacing in percent (160 is the usual default).' },
+      alignment: {
+        type: 'string', enum: ['left', 'center', 'right', 'justify', 'distribute'], description: 'Paragraph alignment.',
+      },
+      spaceBefore: { type: 'number', minimum: 0, maximum: 400, description: 'Space above each paragraph in points.' },
+      spaceAfter: { type: 'number', minimum: 0, maximum: 400, description: 'Space below each paragraph in points.' },
+    },
+    required: ['style'],
     additionalProperties: false,
   },
   create_document: {
@@ -880,6 +918,16 @@ export const WRITE_TOOL_DEFS: readonly AiToolDef[] = [
     strict: false,
   },
   {
+    name: 'set_style_format',
+    description: 'Change the format of a named style, so every paragraph that uses it follows — the way to set the '
+      + 'body font size or face of the whole document (change 바탕글, and 본문 if it is used), or the look of all headings '
+      + 'of one level. Formatting that was deliberately set differently on some text stays. Use format_text or '
+      + 'format_paragraph for a single place. Shown to the user for approval.',
+    inputSchema: WRITE_SCHEMAS.set_style_format as unknown as Record<string, unknown>,
+    // strict 예산(도구 20개·선택 매개변수 24개)을 넘기지 않도록 클라이언트 검증만 한다.
+    strict: false,
+  },
+  {
     name: 'create_document',
     description: 'Replace the open document with a new blank document, when the user asks for a new document. '
       + 'The user approves first and is asked to save unsaved changes. Then write content with insert_paragraphs '
@@ -894,7 +942,7 @@ const WRITE_TOOL_NAMES: readonly string[] = [
   'replace_all', 'format_cell', 'page_setup',
   'set_table_border', 'set_cell_size', 'insert_hyperlink', 'add_bookmark', 'insert_equation', 'set_columns',
   'insert_picture', 'insert_textbox', 'insert_shape', 'new_page_number', 'set_page_border', 'insert_field', 'set_chart_data',
-  'create_document',
+  'set_style_format', 'create_document',
 ];
 
 export function isWriteTool(name: string): name is WriteToolName {
@@ -1361,7 +1409,7 @@ type Block =
   | { type: 'heading'; level: number; text: string; autoNumber?: boolean }
   | { type: 'paragraph'; text: string; style?: string }
   | { type: 'bullets' | 'numbered'; items: string[] }
-  | { type: 'table'; rows: string[][]; header?: boolean }
+  | { type: 'table'; rows: string[][]; header?: boolean; align?: string[] }
   | { type: 'page_break' };
 
 /** 블록 종류별 [필수, 선택] 필드. */
@@ -1370,7 +1418,7 @@ const BLOCK_FIELDS: Record<Block['type'], [readonly string[], readonly string[]]
   paragraph: [['text'], ['style']],
   bullets: [['items'], []],
   numbered: [['items'], []],
-  table: [['rows'], ['header']],
+  table: [['rows'], ['header', 'align']],
   page_break: [[], []],
 };
 
@@ -1426,6 +1474,8 @@ function checkBlocks(blocks: readonly Record<string, unknown>[]): Block[] {
       }
       if (rows.length * columns > MAX_TABLE_CELLS) throw new WriteRefused(`${at}: at most ${MAX_TABLE_CELLS} cells.`);
       for (const row of rows) for (const cell of row) addText(cell, at);
+      const align = block.align as string[] | undefined;
+      if (align && align.length !== columns) throw new WriteRefused(`${at}: align needs one entry per column (${columns}).`);
     }
   });
   if (chars > MAX_BLOCK_CHARS) throw new WriteRefused(`The blocks have ${chars} characters; the limit is ${MAX_BLOCK_CHARS}. Split them into several calls.`);
@@ -1443,6 +1493,24 @@ function headingStyle(styles: readonly DocStyle[], level: number): DocStyle | nu
     if (found) return found;
   }
   return null;
+}
+
+/** 제목 수준별 기본 모양 — 본문이 10pt 일 때의 크기(pt)와 문단 위 간격(pt). */
+const HEADING_LOOK_PT = [16, 13, 11, 10, 10, 10];
+const HEADING_SPACE_BEFORE_PT = [16, 12, 8, 6, 6, 6];
+/** 본문보다 적어도 이만큼 크게(pt) — 본문이 10pt 를 넘는 문서. */
+const HEADING_OVER_BODY_PT = [3, 2, 1, 0, 0, 0];
+
+/** 제목 스타일이 본문과 같아 보이면 줄 모양. 크기·굵기·색 가운데 하나라도 다르면 null(그대로 둔다). */
+function headingLook(doc: DocumentWriter, style: DocStyle, body: DocStyle, level: number): StyleMods | null {
+  const own = styleProps(doc, style.id).charProps;
+  const base = styleProps(doc, body.id).charProps;
+  if (own.fontSize !== base.fontSize || own.bold !== base.bold || own.textColor !== base.textColor) return null;
+  const points = Math.max(HEADING_LOOK_PT[level - 1], (base.fontSize as number) / 100 + HEADING_OVER_BODY_PT[level - 1]);
+  return {
+    char: { bold: true, fontSize: Math.round(points * 100) },
+    para: { spacingBefore: paragraphLengthFromPt(HEADING_SPACE_BEFORE_PT[level - 1]) },
+  };
 }
 
 /**
@@ -1528,8 +1596,30 @@ function prepareBlocks(host: WriteHost, input: Record<string, unknown>): WritePr
         /** 마지막으로 쓴 문단. 첫 문단을 만들기 전에는 null. */
         let at: number | null = null;
         let first = 0;
-        /** 스타일별 '번호 끈' 문단 모양 — 처음 만든 것을 다시 쓴다. */
-        const unnumberedShapes = new Map<number, number | undefined>();
+        /** 스타일·번호 여부별 제목 문단 모양 — 처음 만든 것을 다시 쓴다. */
+        const headingShapes = new Map<string, number | undefined>();
+        /** 이미 쓰는 문단이 있어 스타일은 두고 새 제목에만 직접 주는 모양(스타일 ID 별). */
+        const directLooks = new Map<number, StyleMods>();
+        /** 제목 모양을 정한 스타일 목록 — 모양을 바꾼 스타일은 ID 가 새로워 다시 읽는다. */
+        let headingStyles = styles;
+        const prepareHeadingLooks = () => {
+          let changed = false;
+          for (const block of blocks) {
+            if (block.type !== 'heading') continue;
+            const style = headingStyle(styles, block.level);
+            if (!style || style.id === body.id || directLooks.has(style.id)) continue;
+            const look = headingLook(target, style, body, block.level);
+            if (!look) continue;
+            // 아직 아무도 안 쓰는 스타일이면 스타일 자체를 고친다 — 나중에 스타일 서식으로 함께 바뀐다.
+            if (styleSpots(target, style.id).length === 0) {
+              updateStyleFormat(target, style.id, look);
+              changed = true;
+            } else {
+              directLooks.set(style.id, look);
+            }
+          }
+          if (changed) headingStyles = JSON.parse(target.getStyleList()) as DocStyle[];
+        };
         /** 표 뒤에 생긴 빈 문단 — 다음 블록이 그대로 쓴다. */
         let spare: number | null = null;
         let pageBreak = false;
@@ -1579,18 +1669,24 @@ function prepareBlocks(host: WriteHost, input: Record<string, unknown>): WritePr
               if (!(at === null && position === 'start')) pageBreak = true;
               break;
             case 'heading': {
-              const style = headingStyle(styles, block.level);
-              const off = style && !block.autoNumber ? unnumberedShapes.get(style.id) : undefined;
-              const paragraph = write(block.text, style ?? body, off);
-              // 개요 스타일의 자동 번호를 끈다(한/글의 '개요 끄기' 와 같다). 스타일과 모양은 남는다.
-              if (style && !block.autoNumber && off === undefined && isNumberedHead(target, section, paragraph)) {
-                ok(target.applyParaFormat(section, paragraph, listProps(target, 'none')), 'applyParaFormat');
-                unnumberedShapes.set(style.id, paraShapeIdAt(target, section, paragraph));
-              }
+              const style = headingStyle(headingStyles, block.level);
+              const key = `${style?.id}:${block.autoNumber === true}`;
+              const shaped = style ? headingShapes.get(key) : undefined;
+              const paragraph = write(block.text, style ?? body, shaped);
               const length = target.getParagraphLength(section, paragraph);
-              if (!style && length > 0) {
-                ok(target.applyCharFormat(section, paragraph, 0, length,
-                  JSON.stringify({ bold: true, fontSize: HEADING_FALLBACK_PT[block.level - 1] * 100 })), 'applyCharFormat');
+              const direct = style ? directLooks.get(style.id) : undefined;
+              if (style && shaped === undefined) {
+                // 개요 스타일의 자동 번호를 끈다(한/글의 '개요 끄기' 와 같다). 스타일과 모양은 남는다.
+                const off = !block.autoNumber && isNumberedHead(target, section, paragraph);
+                if (off || direct) {
+                  const props = { ...(off ? JSON.parse(listProps(target, 'none')) as object : {}), ...direct?.para };
+                  ok(target.applyParaFormat(section, paragraph, JSON.stringify(props)), 'applyParaFormat');
+                  headingShapes.set(key, paraShapeIdAt(target, section, paragraph));
+                }
+              }
+              const look = style ? direct?.char : { bold: true, fontSize: HEADING_FALLBACK_PT[block.level - 1] * 100 };
+              if (look && length > 0) {
+                ok(target.applyCharFormat(section, paragraph, 0, length, JSON.stringify(look)), 'applyCharFormat');
               }
               break;
             }
@@ -1619,15 +1715,17 @@ function prepareBlocks(host: WriteHost, input: Record<string, unknown>): WritePr
               if (target.getParagraphCount(section) > count && bodyText(target, section, following).length === 0) {
                 spare = following;
               }
-              if (block.header) {
-                block.rows[0].forEach((text, cell) => {
-                  if (!text) return;
+              // 칸은 본문의 양쪽 정렬을 물려받으면 좁은 칸의 글자가 벌어진다 — 왼쪽(머리 행은 가운데)으로 둔다.
+              block.rows.forEach((row, r) => row.forEach((text, c) => {
+                const cell = r * columns + c;
+                const heading = block.header === true && r === 0;
+                if (heading && text) {
                   ok(target.applyCharFormatInCell(section, table.paragraph, table.control, cell, 0, 0, text.length,
                     JSON.stringify({ bold: true })), 'applyCharFormatInCell');
-                  ok(target.applyParaFormatInCell(section, table.paragraph, table.control, cell, 0,
-                    JSON.stringify({ alignment: 'center' })), 'applyParaFormatInCell');
-                });
-              }
+                }
+                ok(target.applyParaFormatInCell(section, table.paragraph, table.control, cell, 0,
+                  JSON.stringify({ alignment: heading ? 'center' : block.align?.[c] ?? 'left' })), 'applyParaFormatInCell');
+              }));
               break;
             }
           }
@@ -1636,6 +1734,7 @@ function prepareBlocks(host: WriteHost, input: Record<string, unknown>): WritePr
         // 문단 수백 개를 하나씩 재조판하면 분 단위가 걸린다 — 묶어서 끝에 한 번만 한다.
         target.beginBatch();
         try {
+          prepareHeadingLooks();
           blocks.forEach(writeBlock);
         // 끝의 쪽 나누기: 새 쪽에서 시작하는 빈 문단을 남긴다.
           if (pageBreak) setParagraphShape(target, section, nextParagraph(), body);
@@ -1752,6 +1851,49 @@ function prepareApplyStyle(host: WriteHost, input: Record<string, unknown>): Wri
         const target = tx.doc();
         relocate(target, find, occurrence, where);
         ok(target.applyStyle(hit.sec, hit.para, style.id), 'applyStyle');
+      }),
+    };
+  });
+}
+
+function prepareStyleFormat(host: WriteHost, input: Record<string, unknown>): WriteProposal {
+  const format: Record<string, string | number | boolean> = { style: (input.style as string).trim() };
+  for (const key of ['fontSize', 'fontName', 'bold', 'lineSpacing', 'alignment', 'spaceBefore', 'spaceAfter'] as const) {
+    if (input[key] !== undefined) format[key] = input[key] as string | number | boolean;
+  }
+  if (Object.keys(format).length === 1) throw new WriteRefused('Set at least one formatting property.');
+  return host.read((doc) => {
+    const style = findStyle(doc, format.style as string) as { id: number; name: string; type?: number };
+    if (style.type !== undefined && style.type !== 0) throw new WriteRefused(`"${style.name}" is not a paragraph style.`);
+    format.style = style.name;
+    return {
+      tool: 'set_style_format',
+      location: {},
+      prefix: '', removed: '', inserted: style.name, suffix: '',
+      format,
+      apply: () => host.transaction('AI: 스타일 모양', (tx) => {
+        const target = tx.doc();
+        const mods: StyleMods = { char: {}, para: {} };
+        if (format.fontSize !== undefined) mods.char.fontSize = Math.round((format.fontSize as number) * 100);
+        if (format.bold !== undefined) mods.char.bold = format.bold as boolean;
+        if (format.fontName !== undefined) {
+          const fontId = target.findOrCreateFontId(format.fontName as string);
+          if (fontId < 0) throw new WriteRefused(`Font "${format.fontName}" could not be used.`);
+          mods.char.fontId = fontId;
+        }
+        if (format.alignment !== undefined) mods.para.alignment = format.alignment as string;
+        if (format.lineSpacing !== undefined) {
+          mods.para.lineSpacing = format.lineSpacing as number;
+          mods.para.lineSpacingType = 'Percent';
+        }
+        if (format.spaceBefore !== undefined) mods.para.spacingBefore = paragraphLengthFromPt(format.spaceBefore as number);
+        if (format.spaceAfter !== undefined) mods.para.spacingAfter = paragraphLengthFromPt(format.spaceAfter as number);
+        target.beginBatch();
+        try {
+          updateStyleFormat(target, style.id, mods);
+        } finally {
+          target.endBatch();
+        }
       }),
     };
   });
@@ -2518,6 +2660,7 @@ export function prepareWrite(host: WriteHost, call: AiToolCall): WriteProposal {
     case 'create_document': return prepareCreate(host);
     case 'format_text': return prepareFormatText(host, checked.value);
     case 'format_paragraph': return prepareFormatParagraph(host, checked.value);
+    case 'set_style_format': return prepareStyleFormat(host, checked.value);
     case 'insert_table': return prepareTable(host, checked.value);
     case 'delete_paragraph': return prepareDeleteParagraph(host, checked.value);
     case 'set_list': return prepareSetList(host, checked.value);

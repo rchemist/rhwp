@@ -177,7 +177,7 @@ test('쓰기 도구 목록과 이름 판정', () => {
     'replace_all', 'format_cell', 'page_setup',
     'set_table_border', 'set_cell_size', 'insert_hyperlink', 'add_bookmark', 'insert_equation', 'set_columns',
     'insert_picture', 'insert_textbox', 'insert_shape', 'new_page_number', 'set_page_border', 'insert_field', 'set_chart_data',
-    'create_document',
+    'set_style_format', 'create_document',
   ]);
   assert.ok(isWriteTool('replace_text') && isWriteTool('fill_field') && !isWriteTool('read_page_text'));
 });

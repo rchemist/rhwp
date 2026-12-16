@@ -83,6 +83,100 @@ test('insert_blocks', { skip: !wasmAvailable && 'pkg/ WASM 빌드가 없습니�
     assert.deepEqual(d.snapshot(), before);
   });
 
+  await t.test('본문과 같아 보이는 개요 스타일은 수준별로 크기·굵기·위 간격이 달라지고 undo 한 번에 돌아온다', async () => {
+    const d = await openBlankDocument();
+    const before = d.snapshot();
+    const style = (id: number) => JSON.parse(d.doc.getStyleDetail(id));
+    const styleBefore = [2, 3, 4].map(style);
+    await prepareWrite(d.host, call({ position: 'end', blocks: [
+      { type: 'heading', level: 1, text: '장' }, { type: 'heading', level: 2, text: '절' },
+      { type: 'heading', level: 3, text: '항' }, { type: 'table', rows: [['칸']] },
+      { type: 'paragraph', text: '본문' },
+    ] })).apply();
+    const look = (paragraph: number) => {
+      const char = JSON.parse(d.doc.getCharPropertiesAt(0, paragraph, 0));
+      return [char.fontSize, char.bold, JSON.parse(d.doc.getParaPropertiesAt(0, paragraph)).spacingBefore > 0];
+    };
+    assert.deepEqual([0, 1, 2].map(look), [[1600, true, true], [1300, true, true], [1100, true, true]]);
+    const body = d.paragraphs().findIndex((row) => row.text === '본문');
+    assert.deepEqual(look(body), [1000, false, false]);
+    const cell = JSON.parse(d.doc.getCellCharPropertiesAt(0, d.paragraphs().findIndex((row, i) => i > 2 && row.controls > 0), 0, 0, 0, 0));
+    assert.deepEqual([cell.fontSize, cell.bold], [1000, false], '제목 뒤 표는 제목 모양을 물려받지 않는다');
+    d.undo();
+    assert.deepEqual(d.snapshot(), before);
+    assert.deepEqual([2, 3, 4].map(style), styleBefore);
+  });
+
+  await t.test('이미 다른 모양의 개요 스타일은 그대로 두고, 쓰는 중인 스타일은 새 제목에만 모양을 준다', async () => {
+    const d = await openBlankDocument();
+    d.doc.updateStyleShapes(2, JSON.stringify({ fontSize: 2000 }), '');
+    d.doc.insertText(0, 0, 0, '기존 개요 문단');
+    d.doc.applyStyle(0, 0, 3);
+    await prepareWrite(d.host, call({ position: 'end', blocks: [
+      { type: 'heading', level: 1, text: '장' }, { type: 'heading', level: 2, text: '절' },
+    ] })).apply();
+    const char = (paragraph: number) => JSON.parse(d.doc.getCharPropertiesAt(0, paragraph, 0));
+    assert.deepEqual([char(0).fontSize, char(0).bold], [1000, false], '원래 있던 개요 2 문단');
+    assert.deepEqual([char(1).fontSize, char(1).bold], [2000, false], '이미 큰 개요 1');
+    assert.deepEqual([char(2).fontSize, char(2).bold], [1300, true]);
+    assert.equal(JSON.parse(d.doc.getStyleDetail(3)).charProps.fontSize, 1000);
+  });
+
+  await t.test('표 칸은 왼쪽, 머리 행은 가운데 굵게, align 은 열마다', async () => {
+    const d = await openBlankDocument();
+    await prepareWrite(d.host, call({ position: 'end', blocks: [
+      { type: 'table', rows: [['구분', '기간'], ['설계', '7 ~ 8개월']], header: true, align: ['left', 'right'] },
+      { type: 'table', rows: [['', '값']] },
+    ] })).apply();
+    // 문서 첫 문단에는 구역·단 정의가 앞서 있어 표의 컨트롤 번호가 0 이 아니다.
+    const tables = d.paragraphs().flatMap((row, i) => Array.from({ length: row.controls }, (_, control) => control)
+      .filter((control) => { try { d.doc.getTableDimensions(0, i, control); return true; } catch { return false; } })
+      .map((control) => [i, control]));
+    const align = ([paragraph, control]: number[], cell: number) =>
+      JSON.parse(d.doc.getCellParaPropertiesAt(0, paragraph, control, cell, 0)).alignment;
+    assert.deepEqual([0, 1, 2, 3].map((cell) => align(tables[0], cell)), ['center', 'center', 'left', 'right']);
+    assert.deepEqual([0, 1].map((cell) => align(tables[1], cell)), ['left', 'left']);
+    assert.throws(() => prepareWrite(d.host, call({ position: 'end', blocks: [
+      { type: 'table', rows: [['a', 'b']], align: ['left'] },
+    ] })), refused(/one entry per column/));
+  });
+
+  await t.test('set_style_format: 본문 크기·글꼴을 바꾸면 파생 모양까지 따르고 직접 준 값은 남는다', async () => {
+    const d = await openBlankDocument();
+    await prepareWrite(d.host, call({ position: 'end', blocks: [
+      { type: 'heading', level: 2, text: '절' }, { type: 'paragraph', text: '본문 문단' },
+      { type: 'table', rows: [['머리'], ['칸']], header: true },
+      { type: 'numbered', items: ['항목'] },
+    ] })).apply();
+    const before = d.snapshot();
+    const style = (input: unknown) => prepareWrite(d.host, { id: 's', name: 'set_style_format', input });
+    await style({ style: '바탕글', fontSize: 11, fontName: '함초롬돋움', lineSpacing: 180, alignment: 'left' }).apply();
+    const at = (text: string) => d.paragraphs().findIndex((row) => row.text === text);
+    const char = (paragraph: number) => JSON.parse(d.doc.getCharPropertiesAt(0, paragraph, 0));
+    const para = (paragraph: number) => JSON.parse(d.doc.getParaPropertiesAt(0, paragraph));
+    for (const text of ['본문 문단', '항목']) {
+      assert.deepEqual([char(at(text)).fontSize, char(at(text)).fontFamily], [1100, '함초롬돋움'], text);
+      assert.deepEqual([para(at(text)).lineSpacing, para(at(text)).alignment], [180, 'left'], text);
+    }
+    assert.equal(char(at('절')).fontSize, 1300, '개요 2 제목은 그대로');
+    const table = d.paragraphs().findIndex((row, i) => i > 1 && row.controls > 0);
+    const cellChar = (cell: number) => JSON.parse(d.doc.getCellCharPropertiesAt(0, table, 0, cell, 0, 0));
+    const cellPara = (cell: number) => JSON.parse(d.doc.getCellParaPropertiesAt(0, table, 0, cell, 0));
+    assert.deepEqual([cellChar(0).fontSize, cellChar(0).bold], [1100, true], '굵은 머리 칸도 크기를 따른다');
+    assert.equal(cellChar(1).fontSize, 1100);
+    assert.deepEqual([cellPara(0).alignment, cellPara(1).alignment, cellPara(1).lineSpacing], ['center', 'left', 180]);
+    d.undo();
+    assert.deepEqual(d.snapshot(), before);
+    assert.equal(cellChar(0).fontSize, 1000);
+
+    await style({ style: 'Outline 2', fontSize: 14, spaceAfter: 6 }).apply();
+    assert.equal(char(at('절')).fontSize, 14 * 100, '번호 끈 제목도 따른다');
+    assert.ok(para(at('절')).spacingAfter > 0);
+    assert.equal(char(at('본문 문단')).fontSize, 1000);
+    assert.throws(() => style({ style: '바탕글' }), refused(/at least one/));
+    assert.throws(() => style({ style: '없는 스타일', bold: true }), refused(/No style named/));
+  });
+
   await t.test('autoNumber true 는 개요 번호를 둔다(번호 끈 제목 뒤에서도)', async () => {
     const d = await openBlankDocument();
     const before = d.snapshot();
