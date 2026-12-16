@@ -141,6 +141,7 @@ export interface DocumentWriter {
   getPageDef(section: number): string;
   setPageDef(section: number, json: string): string;
   setCellProperties(section: number, parentPara: number, controlIndex: number, cellIndex: number, json: string): string;
+  getTableProperties(section: number, parentPara: number, controlIndex: number): string;
   setTableProperties(section: number, parentPara: number, controlIndex: number, json: string): string;
   insertHyperlinkEx(json: string): number;
   addBookmark(section: number, paragraph: number, offset: number, name: string): string;
@@ -344,8 +345,8 @@ const WRITE_SCHEMAS: Record<WriteToolName, ToolSchema> = {
             columnWidths: {
               type: 'array', maxItems: MAX_TABLE_COLUMNS, items: { type: 'number', minimum: 0.1, maximum: 1000 },
               description: 'Table only: relative width of each column, one per column, for example [1, 3, 1]. Only the '
-                + 'proportions count; the table keeps its full width. Pass it whenever you create a table. '
-                + 'Default: sized from the length of the text in each column.',
+                + 'proportions count; the table keeps its full width. Normally omit it: by default the widths are fitted '
+                + 'to the cell texts. A column given narrower than its short labels is widened.',
             },
           },
           required: ['type'],
@@ -425,6 +426,11 @@ const WRITE_SCHEMAS: Record<WriteToolName, ToolSchema> = {
       },
       spaceBefore: { type: 'number', minimum: 0, maximum: 400, description: 'Space above the paragraph in points.' },
       spaceAfter: { type: 'number', minimum: 0, maximum: 400, description: 'Space below the paragraph in points.' },
+      pageBreakBefore: {
+        type: 'boolean',
+        description: 'Start this paragraph on a new page (paragraph setting; no page break is inserted). false turns it off.',
+      },
+      keepWithNext: { type: 'boolean', description: 'Keep this paragraph on the same page as the next one.' },
     },
     required: ['find'],
     additionalProperties: false,
@@ -766,7 +772,9 @@ export const WRITE_TOOL_DEFS: readonly AiToolDef[] = [
     name: 'insert_blocks',
     description: 'Write a structured piece of new content in one step: headings, paragraphs, bullet and numbered lists, '
       + 'tables and page breaks, in order. Prefer this over many insert_paragraphs / apply_style / set_list calls when '
-      + 'writing anything with more than one part. When creating a table, pass columnWidths. The result gives the first and last new paragraph, so you can '
+      + 'writing anything with more than one part. Table column widths are fitted to the cell texts, so normally omit '
+      + 'columnWidths. Headings get space above them (also after a table) and stay with the next paragraph: do not add '
+      + 'page breaks or empty paragraphs for spacing. The result gives the first and last new paragraph, so you can '
       + 'continue after them. Shown to the user for approval.',
     inputSchema: WRITE_SCHEMAS.insert_blocks as unknown as Record<string, unknown>,
     // 블록 종류마다 다른 선택 매개변수를 가진 중첩 schema 라 클라이언트 검증만 한다.
@@ -784,7 +792,8 @@ export const WRITE_TOOL_DEFS: readonly AiToolDef[] = [
   {
     name: 'format_paragraph',
     description: 'Change paragraph formatting of the paragraph containing the given text: alignment, line spacing, '
-      + 'left/right margins, first-line or hanging indent, space before/after. Shown to the user for approval.',
+      + 'left/right margins, first-line or hanging indent, space before/after, page break before (use this to start '
+      + 'a section on a new page instead of inserting a page break) and keep with next. Shown to the user for approval.',
     inputSchema: WRITE_SCHEMAS.format_paragraph as unknown as Record<string, unknown>,
     // 선택 매개변수가 많아 strict 예산(전체 24개)을 넘긴다 — 클라이언트 검증만 한다.
     strict: false,
@@ -1307,9 +1316,12 @@ function prepareFormatText(host: WriteHost, input: Record<string, unknown>): Wri
 function prepareFormatParagraph(host: WriteHost, input: Record<string, unknown>): WriteProposal {
   const find = input.find as string;
   const occurrence = input.occurrence as number | undefined;
-  const format: Record<string, string | number> = {};
-  for (const key of ['alignment', 'lineSpacing', 'leftMargin', 'rightMargin', 'firstLineIndent', 'spaceBefore', 'spaceAfter'] as const) {
-    if (input[key] !== undefined) format[key] = input[key] as string | number;
+  const format: Record<string, string | number | boolean> = {};
+  for (const key of [
+    'alignment', 'lineSpacing', 'leftMargin', 'rightMargin', 'firstLineIndent', 'spaceBefore', 'spaceAfter',
+    'pageBreakBefore', 'keepWithNext',
+  ] as const) {
+    if (input[key] !== undefined) format[key] = input[key] as string | number | boolean;
   }
   if (Object.keys(format).length === 0) throw new WriteRefused('Set at least one paragraph property.');
   return host.read((doc) => {
@@ -1341,6 +1353,8 @@ function prepareFormatParagraph(host: WriteHost, input: Record<string, unknown>)
         if (format.firstLineIndent !== undefined) props.indent = paragraphLengthFromPt(format.firstLineIndent as number);
         if (format.spaceBefore !== undefined) props.spacingBefore = paragraphLengthFromPt(format.spaceBefore as number);
         if (format.spaceAfter !== undefined) props.spacingAfter = paragraphLengthFromPt(format.spaceAfter as number);
+        if (format.pageBreakBefore !== undefined) props.pageBreakBefore = format.pageBreakBefore;
+        if (format.keepWithNext !== undefined) props.keepWithNext = format.keepWithNext;
         const json = JSON.stringify(props);
         ok(cell
           ? target.applyParaFormatInCell(hit.sec, cell.parentPara, cell.ctrlIdx, cell.cellIdx, cell.cellPara, json)
@@ -1563,45 +1577,119 @@ function resizeHeadingStyles(doc: DocumentWriter, bodyStyleId: number, oldBody: 
 
 const BODY_STYLE_NAMES = ['바탕글', '본문', 'Normal', 'Body'];
 
-/** 본문 문단이 표를 품고 있는가. */
-function holdsTable(doc: DocumentWriter, section: number, paragraph: number): boolean {
+/** 본문 문단이 품은 표의 컨트롤 번호. */
+function tableControls(doc: DocumentWriter, section: number, paragraph: number): number[] {
   const controls = (JSON.parse(doc.getControlTextPositions(section, paragraph)) as number[]).length;
-  for (let control = 0; control < controls; control += 1) {
+  return Array.from({ length: controls }, (_, control) => control).filter((control) => {
     try {
       doc.getTableDimensions(section, paragraph, control);
       return true;
     } catch {
       // 표가 아닌 개체
+      return false;
     }
-  }
-  return false;
+  });
 }
 
-/** 표 바로 뒤의 글이 표에 붙지 않게 한 줄쯤 띄운다. 이미 더 띄운 문단은 그대로 둔다. */
+/**
+ * 표 바로 뒤의 글이 표에 붙지 않게 한 줄쯤 띄운다. 이미 더 띄운 문단은 그대로 둔다. 뒤가
+ * 제목(`headings`: 문단 번호 → 수준)이면 새 절로 읽히게 표 아래 바깥 여백을 제목 위 간격만큼
+ * 넓힌다 — 자리차지 표 뒤에서는 '문단 위 간격'이 표에 흡수되기 때문이다.
+ */
 function spaceAfterTables(
   doc: DocumentWriter, section: number, first: number, last: number, body: DocStyle,
+  headings: ReadonlyMap<number, number>,
 ): void {
   const least = paragraphLengthFromPt((styleProps(doc, body.id).charProps.fontSize as number) / 100);
   for (let paragraph = Math.max(first, 1); paragraph <= last; paragraph += 1) {
-    if (doc.getParagraphLength(section, paragraph) === 0 || !holdsTable(doc, section, paragraph - 1)) continue;
+    if (doc.getParagraphLength(section, paragraph) === 0) continue;
+    const tables = tableControls(doc, section, paragraph - 1);
+    if (tables.length === 0) continue;
+    const level = headings.get(paragraph);
+    if (level !== undefined) {
+      const gap = HEADING_SPACE_BEFORE_PT[level - 1] * 100;
+      for (const control of tables) {
+        const { outerBottom } = JSON.parse(doc.getTableProperties(section, paragraph - 1, control)) as { outerBottom?: number };
+        if ((outerBottom ?? 0) >= gap) continue;
+        ok(doc.setTableProperties(section, paragraph - 1, control, JSON.stringify({ outerBottom: gap })), 'setTableProperties');
+      }
+    }
     const { spacingBeforeRaw } = JSON.parse(doc.getParaPropertiesAt(section, paragraph)) as { spacingBeforeRaw?: number };
     if ((spacingBeforeRaw ?? 0) >= least) continue;
     ok(doc.applyParaFormat(section, paragraph, JSON.stringify({ spacingBefore: least })), 'applyParaFormat');
   }
 }
 
-/** 한 열이 차지할 수 있는 글자 폭(반각 단위)의 범위 — 너무 좁거나 한 열이 표를 다 먹지 않게 한다. */
-const COLUMN_TEXT_MIN = 6;
-const COLUMN_TEXT_MAX = 32;
-
 /** 반각 기준 글자 폭. 한글·한자·가나·전각 문자는 2 로 센다. */
 const textWidth = (text: string) => [...text].reduce(
   (sum, ch) => sum + (/[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60]/.test(ch) ? 2 : 1), 0,
 );
 
-/** 열마다 가장 긴 칸 글에 맞춘 열 비율. */
-function columnRatiosFromText(rows: readonly (readonly string[])[]): number[] {
-  return rows[0].map((_, col) => Math.min(COLUMN_TEXT_MAX, Math.max(COLUMN_TEXT_MIN, ...rows.map((row) => textWidth(row[col])))));
+/** 열 너비를 재는 값(반각 단위). 칸 좌우 안 여백(1.8mm 씩)은 HWPUNIT. */
+const CELL_PADDING = 1020;
+/** 어떤 열도 이보다 좁히지 않는 글자 폭. */
+const COLUMN_TEXT_MIN = 3;
+/** 이 폭 이하의 칸 글(라벨·숫자·날짜)은 한 줄에 둔다. */
+const LABEL_TEXT_MAX = 12;
+/** 긴 글 열이 다른 열을 밀어내지 않게 하는 선호 폭 상한. */
+const COLUMN_TEXT_MAX = 48;
+
+/** 열마다 [줄이 깨지지 않는 최소 폭, 가장 긴 칸이 한 줄이 되는 폭] (HWPUNIT, 안 여백 포함). */
+function columnBounds(rows: readonly (readonly string[])[], header: boolean, fontSize: number): [number, number][] {
+  const unit = fontSize / 2;
+  return rows[0].map((_, col) => {
+    let min = COLUMN_TEXT_MIN;
+    let max = COLUMN_TEXT_MIN;
+    rows.forEach((row, r) => {
+      // 머리 행은 굵게 써서 조금 더 넓다.
+      const bold = header && r === 0 ? 1.1 : 1;
+      const whole = textWidth(row[col]) * bold;
+      const unbroken = whole <= LABEL_TEXT_MAX * bold
+        ? whole : Math.max(...row[col].split(/\s+/).map(textWidth)) * bold;
+      min = Math.max(min, Math.min(unbroken, COLUMN_TEXT_MAX / 2));
+      max = Math.max(max, Math.min(whole, COLUMN_TEXT_MAX));
+    });
+    // 반각 반 칸의 여유를 두어 글꼴 차이로 마지막 글자가 넘어가지 않게 한다.
+    const pad = CELL_PADDING + unit / 2;
+    return [min * unit + pad, Math.max(min, max) * unit + pad];
+  });
+}
+
+/**
+ * 표 전체 너비 `total` 을 열에 나눈다. 모든 칸이 한 줄에 들면 긴 글에 비례해 넓히고, 넘치면
+ * 최소 폭을 먼저 주고 남는 폭을 긴 글 열에 나눈다. `given`(호출자가 준 비율)이 있으면 따르되,
+ * 최소 폭보다 좁아 라벨이 쪼개지는 열만 넓힌다.
+ */
+function fitColumnWidths(
+  rows: readonly (readonly string[])[], header: boolean, total: number, fontSize: number, given?: readonly number[],
+): number[] {
+  const bounds = columnBounds(rows, header, fontSize);
+  const mins = bounds.map(([min]) => min);
+  const minSum = mins.reduce((a, b) => a + b, 0);
+  if (given) {
+    const sum = given.reduce((a, b) => a + b, 0);
+    const widths = given.map((ratio) => (total * ratio) / sum);
+    if (minSum > total) return widths;
+    const short = widths.reduce((acc, width, i) => acc + Math.max(0, mins[i] - width), 0);
+    if (short === 0) return widths;
+    const spare = widths.reduce((acc, width, i) => acc + Math.max(0, width - mins[i]), 0);
+    return widths.map((width, i) => (width < mins[i] ? mins[i] : width - ((width - mins[i]) * short) / spare));
+  }
+  const maxes = bounds.map(([, max]) => max);
+  const maxSum = maxes.reduce((a, b) => a + b, 0);
+  if (maxSum <= total) return maxes.map((max) => (total * max) / maxSum);
+  if (minSum >= total) return mins.map((min) => (total * min) / minSum);
+  const share = (total - minSum) / (maxSum - minSum);
+  return mins.map((min, i) => min + (maxes[i] - min) * share);
+}
+
+/** 수량으로 읽히는 칸 글: 숫자와 흔한 단위. */
+const NUMERIC_CELL = /^[+\-−△▲▼]?\s?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?\s?(%|원|천원|만원|백만원|억원|명|개|건|점|회|대|식|시간|일|개월)?$/;
+
+/** 첫 열이 아니고 본문 칸이 모두 수량인 열은 오른쪽에 맞춘다(제목·연도·번호 열은 왼쪽에 남는다). */
+function defaultAlign(rows: readonly (readonly string[])[], header: boolean, col: number): 'left' | 'right' {
+  const cells = rows.slice(header ? 1 : 0).map((row) => row[col].trim()).filter(Boolean);
+  return col > 0 && cells.length > 0 && cells.every((text) => NUMERIC_CELL.test(text)) ? 'right' : 'left';
 }
 
 /**
@@ -1624,7 +1712,8 @@ function applyNewTableDefaults(
 
 /** 열 너비를 비율대로 나눈다. 표 전체 너비는 그대로다. 여러 열에 걸친 칸은 걸친 열의 합. */
 function setColumnRatios(
-  doc: DocumentWriter, section: number, paragraph: number, control: number, ratios: readonly number[],
+  doc: DocumentWriter, section: number, paragraph: number, control: number,
+  columnRatios: readonly number[] | ((total: number) => readonly number[]),
 ): void {
   const { cellCount } = JSON.parse(doc.getTableDimensions(section, paragraph, control)) as { cellCount: number };
   const cells = Array.from({ length: cellCount }, (_, index) => ({
@@ -1632,12 +1721,14 @@ function setColumnRatios(
     ...JSON.parse(doc.getCellInfo(section, paragraph, control, index)) as { col: number; colSpan: number },
     width: (JSON.parse(doc.getCellProperties(section, paragraph, control, index)) as { width: number }).width,
   }));
-  const current = ratios.map((_, col) => cells.find((c) => c.col === col && c.colSpan === 1)?.width);
+  const columnCount = Math.max(...cells.map((c) => c.col + c.colSpan));
+  const current = Array.from({ length: columnCount }, (_, col) => cells.find((c) => c.col === col && c.colSpan === 1)?.width);
   // 어떤 열이 병합 칸에만 걸려 너비를 모르면 첫 행의 합이 표 너비다.
   const total = current.every((width) => width !== undefined)
     ? current.reduce<number>((sum, width) => sum + width!, 0)
     : cells.filter((c) => (JSON.parse(doc.getCellInfo(section, paragraph, control, c.index)) as { row: number }).row === 0)
       .reduce((sum, c) => sum + c.width, 0);
+  const ratios = typeof columnRatios === 'function' ? columnRatios(total) : columnRatios;
   const sum = ratios.reduce((a, b) => a + b, 0);
   const widths = ratios.map((ratio) => Math.round((total * ratio) / sum));
   widths[widths.length - 1] = total - widths.slice(0, -1).reduce((a, b) => a + b, 0);
@@ -1754,6 +1845,8 @@ function prepareBlocks(host: WriteHost, input: Record<string, unknown>): WritePr
           }
           if (changed) headingStyles = JSON.parse(target.getStyleList()) as DocStyle[];
         };
+        /** 이번에 쓴 제목 문단 → 수준. */
+        const headingParagraphs = new Map<number, number>();
         /** 표 뒤에 생긴 빈 문단 — 다음 블록이 그대로 쓴다. */
         let spare: number | null = null;
         let pageBreak = false;
@@ -1807,6 +1900,7 @@ function prepareBlocks(host: WriteHost, input: Record<string, unknown>): WritePr
               const key = `${style?.id}:${block.autoNumber === true}`;
               const shaped = style ? headingShapes.get(key) : undefined;
               const paragraph = write(block.text, style ?? body, shaped);
+              headingParagraphs.set(paragraph, block.level);
               const length = target.getParagraphLength(section, paragraph);
               const direct = style ? directLooks.get(style.id) : undefined;
               if (shaped === undefined) {
@@ -1853,8 +1947,11 @@ function prepareBlocks(host: WriteHost, input: Record<string, unknown>): WritePr
                 spare = following;
               }
               applyNewTableDefaults(target, section, table.paragraph, table.control, columns, block.header === true, body);
-              setColumnRatios(target, section, table.paragraph, table.control, block.columnWidths ?? columnRatiosFromText(block.rows));
+              const fontSize = styleProps(target, body.id).charProps.fontSize as number;
+              setColumnRatios(target, section, table.paragraph, table.control,
+                (total) => fitColumnWidths(block.rows, block.header === true, total, fontSize, block.columnWidths));
               // 칸은 본문의 양쪽 정렬을 물려받으면 좁은 칸의 글자가 벌어진다 — 왼쪽(머리 행은 가운데)으로 둔다.
+              const alignments = block.rows[0].map((_, c) => defaultAlign(block.rows, block.header === true, c));
               block.rows.forEach((row, r) => row.forEach((text, c) => {
                 const cell = r * columns + c;
                 const heading = block.header === true && r === 0;
@@ -1863,7 +1960,7 @@ function prepareBlocks(host: WriteHost, input: Record<string, unknown>): WritePr
                     JSON.stringify({ bold: true })), 'applyCharFormatInCell');
                 }
                 ok(target.applyParaFormatInCell(section, table.paragraph, table.control, cell, 0,
-                  JSON.stringify({ alignment: heading ? 'center' : block.align?.[c] ?? 'left' })), 'applyParaFormatInCell');
+                  JSON.stringify({ alignment: heading ? 'center' : block.align?.[c] ?? alignments[c] })), 'applyParaFormatInCell');
               }));
               break;
             }
@@ -1877,7 +1974,7 @@ function prepareBlocks(host: WriteHost, input: Record<string, unknown>): WritePr
           blocks.forEach(writeBlock);
         // 끝의 쪽 나누기: 새 쪽에서 시작하는 빈 문단을 남긴다.
           if (pageBreak) setParagraphShape(target, section, nextParagraph(), body);
-          if (at !== null) spaceAfterTables(target, section, first, spare ?? at, body);
+          if (at !== null) spaceAfterTables(target, section, first, spare ?? at, body, headingParagraphs);
         } finally {
           target.endBatch();
         }
