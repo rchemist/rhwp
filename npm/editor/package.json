@@ -13,6 +13,8 @@
     "index.d.ts",
     "transport.js",
     "document-agent-contract.js",
+    "agent-tools-contract.js",
+    "agent-tools-contract.d.ts",
     "password-save-contract.js",
     "README.md"
   ],

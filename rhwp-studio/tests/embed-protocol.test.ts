@@ -69,6 +69,7 @@ test('embed protocol은 capability를 포함한 v1 connect와 session-bound requ
     'host-shortcut-v1',
     'format-state-v1',
     'page-nav-v1',
+    'agent-tools-v1',
     'password-save-v1',
   ]);
 
@@ -309,7 +310,7 @@ test('embed runtime은 parent의 exact origin에서 v1 port session을 설치한
   assert.deepEqual(messages, [
     {
       type: 'rhwp-connected', version: 1, sessionId: 'session-a',
-      capabilities: EMBED_CAPABILITIES.filter(capability => capability !== 'password-save-v1'),
+      capabilities: EMBED_CAPABILITIES.filter(capability => !['password-save-v1', 'agent-tools-v1'].includes(capability)),
     },
     { type: 'rhwp-response', version: 1, sessionId: 'session-a', id: 4, result: 7 },
   ]);
@@ -1329,7 +1330,7 @@ test('embed runtime은 trusted-app nonce handshake로 "null" origin 직계 부�
     assert.deepEqual(messages, [
       {
         type: 'rhwp-connected', version: 1, sessionId: 'trusted-app',
-        capabilities: EMBED_CAPABILITIES.filter(capability => capability !== 'password-save-v1'), nonce,
+        capabilities: EMBED_CAPABILITIES.filter(capability => !['password-save-v1', 'agent-tools-v1'].includes(capability)), nonce,
       },
       { type: 'rhwp-response', version: 1, sessionId: 'trusted-app', id: 4, result: 7 },
     ]);
@@ -1441,7 +1442,7 @@ test('embed runtime은 trusted-app 모드에서 직계 부모가 아닌 source�
     } as unknown as MessageEvent);
     assert.deepEqual(await connected, {
       type: 'rhwp-connected', version: 1, sessionId: 'parent-ok',
-      capabilities: EMBED_CAPABILITIES.filter(capability => capability !== 'password-save-v1'), nonce: trustedNonce,
+      capabilities: EMBED_CAPABILITIES.filter(capability => !['password-save-v1', 'agent-tools-v1'].includes(capability)), nonce: trustedNonce,
     });
     channel.port1.close();
   } finally {
@@ -1483,7 +1484,7 @@ test('embed runtime은 http(s) connect에 온 nonce를 rhwp-connected로 되돌�
     } as unknown as MessageEvent);
     assert.deepEqual(await connected, {
       type: 'rhwp-connected', version: 1, sessionId: 'https-echo',
-      capabilities: EMBED_CAPABILITIES.filter(capability => capability !== 'password-save-v1'), nonce,
+      capabilities: EMBED_CAPABILITIES.filter(capability => !['password-save-v1', 'agent-tools-v1'].includes(capability)), nonce,
     });
   } finally {
     cleanup();

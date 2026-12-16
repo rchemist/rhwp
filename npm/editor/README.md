@@ -109,6 +109,21 @@ studio.destroy();
 cd rhwp-studio && npm run gate:bridge
 ```
 
+### AI 도구 실행 — `agentTools` (`agent-tools-v1`)
+
+```js
+const tools = await studio.agentTools.list();          // { name, description, inputSchema, kind }
+const result = await studio.agentTools.call('search_text', { query: '과업기간' });
+await studio.agentTools.call('insert_blocks', {
+  position: 'end',
+  blocks: [{ type: 'heading', level: 1, text: '개요' }, { type: 'paragraph', text: '본문' }],
+}, { expectedChangeSeq: result.changeSeqAfter });
+```
+
+studio 내장 AI 도우미와 같은 도구입니다(`create_document`·`insert_picture` 제외). 기본 `mode: 'apply'` 는
+바로 적용하고 쓰기 한 번이 undo 한 단계이며, `'propose'` 는 문서를 바꾸지 않습니다. 도구 실패는 던지지 않고
+`ok: false` 와 `code` 로 옵니다. AI 없이 빌드한 studio(`RHWP_WITHOUT_AI=1`)는 지원하지 않습니다.
+
 ## PDF 가져오기 (0.9.2)
 
 0.9.2 Studio를 `viewerUrl`에 호스팅한 뒤 `loadFile(pdfBytes, 'input.pdf',

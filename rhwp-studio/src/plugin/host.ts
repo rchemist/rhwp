@@ -347,6 +347,14 @@ export class PluginHostRegistry {
     return this.loaded.has(id);
   }
 
+  /**
+   * 플러그인이 아닌 studio 내장 소비자(embed `agent-tools-v1`)에게 주는 호스트 표면.
+   * 올리고 내리는 생명주기가 없으므로 등록물 원장은 그 표면과 함께 산다.
+   */
+  createHost(id: string): PluginHost {
+    return new PluginHostFacade(id, this.deps, emptyLedger());
+  }
+
   async load(id: string): Promise<{ id: string; methods: string[] }> {
     const already = this.loaded.get(id);
     if (already) return { id, methods: Object.keys(already.surface) };

@@ -5,24 +5,21 @@
  * 이전 문서의 내용이 새 문서의 대화에 섞이지 않게 하기 위해서다.
  */
 import type { PluginHost } from '@/plugin/types';
-import { StudioCommandError } from '../../core/command-error.ts';
 import type { AiContext } from '../ai-context.ts';
 import type { AiProviderId } from '../provider/models.ts';
 import type { AiProvider, AiToolCall, AiToolResult } from '../provider/types.ts';
 import { AiProviderError } from '../provider/types.ts';
 import { READ_TOOL_DEFS, executeReadTool, type ToolHost } from '../tools/read-tools.ts';
-import { createBoundaryId, wrapDocumentContent } from '../tools/untrusted.ts';
+import { createBoundaryId } from '../tools/untrusted.ts';
+import { applyProposal, prepareFailure, proposalContent, runDirectCommandTool } from '../tools/tool-execution.ts';
 import {
   COMMAND_TOOL_DEFS,
   isCommandTool,
-  listAllowedCommands,
   prepareCommand,
-  selectText,
   type CommandHost,
 } from '../tools/command-tools.ts';
 import {
   WRITE_TOOL_DEFS,
-  WriteRefused,
   isWriteTool,
   prepareWrite,
   type WriteHost,
@@ -52,11 +49,6 @@ export interface ProposalPresenter {
     decision: Promise<boolean>;
     settle(outcome: ProposalOutcome, message?: string): void;
   };
-}
-
-/** 문서 해제·편집 모드 차단 — 플러그인 호스트가 `DOCUMENT_RELEASED` 로 던진다. */
-function isDocumentReleased(error: unknown): boolean {
-  return (error as { code?: unknown } | null)?.code === 'DOCUMENT_RELEASED';
 }
 
 /** 고른 제공자의 adapter 는 처음 질문할 때 불러온다. */
@@ -153,15 +145,8 @@ export class ChatController {
   private executeCommandTool(call: AiToolCall, boundaryId: string, signal: AbortSignal): AiToolResult | Promise<AiToolResult> {
     const commandHost: CommandHost = this.host;
     if (call.name === 'run_command') return this.executeWrite(call, boundaryId, signal, () => prepareCommand(commandHost, call));
-    try {
-      const value = call.name === 'list_commands' ? listAllowedCommands(commandHost) : selectText(commandHost, call);
-      return { id: call.id, content: wrapDocumentContent(value, boundaryId), isError: false };
-    } catch (error) {
-      if (error instanceof WriteRefused) return { id: call.id, content: error.message, isError: true };
-      if (isDocumentReleased(error)) return { id: call.id, content: 'No document is open.', isError: true };
-      console.error('[AI] 명령 도구 실패', call.name, error);
-      return { id: call.id, content: 'The command tool failed.', isError: true };
-    }
+    const outcome = runDirectCommandTool(commandHost, call, boundaryId);
+    return { id: call.id, content: outcome.content, isError: !outcome.ok };
   }
 
   private async executeWrite(
@@ -187,10 +172,7 @@ export class ChatController {
     try {
       proposal = prepare(writeHost);
     } catch (error) {
-      if (error instanceof WriteRefused) return fail(error.message);
-      if (isDocumentReleased(error)) return fail('No document is open.');
-      console.error('[AI] 변경 제안 실패', call.name, error);
-      return fail('Failed to prepare the change.');
+      return fail(prepareFailure(call.name, error).message);
     }
     if (!this.presenter) return fail('Editing is not available here.');
 
@@ -211,32 +193,13 @@ export class ChatController {
         isError: false,
       };
     }
-    try {
-      await proposal.apply();
-    } catch (error) {
-      // 명령 경계는 롤백·화면 복구를 비동기로 확인한다. 보고가 끝나기 전에
-      // 다음 도구를 실행하면 복구 중인 세션이 같은 실패로 후속 편집까지 거절한다.
-      if (error instanceof StudioCommandError) await error.report;
-      // 편집 엔진이 지원하지 않는 경우(예: 개체가 든 문단의 하이퍼링크)는 엔진 사유를 그대로 전한다 —
-      // 모델이 다른 방법을 고르고, 사용자는 카드에서 이유를 본다. 엔진 사유에는 키가 없다.
-      const cause = error instanceof StudioCommandError ? error.cause : error;
-      const engineReason = cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : '';
-      const message = error instanceof WriteRefused ? error.message
-        : isDocumentReleased(error) ? 'Editing is not allowed right now (the document may be closed or in a mode that blocks editing).'
-          : engineReason ? `Failed to apply the change: ${engineReason.slice(0, 300)}` : 'Failed to apply the change.';
-      if (!(error instanceof WriteRefused)) console.error('[AI] 변경 적용 실패', call.name, error);
-      card.settle('failed', message);
-      return fail(message);
+    const applied = await applyProposal(proposal, call.name);
+    if (!applied.ok) {
+      card.settle('failed', applied.message);
+      return fail(applied.message);
     }
     card.settle('applied');
-    return {
-      id: call.id,
-      content: wrapDocumentContent({
-        applied: true, location: proposal.location, newText: proposal.inserted,
-        ...(proposal.note ? { note: proposal.note } : {}),
-      }, boundaryId),
-      isError: false,
-    };
+    return { id: call.id, content: proposalContent(proposal, boundaryId, true), isError: false };
   }
 
   /** 이번 응답의 남은 변경은 묻지 않고 적용한다(카드의 「이번 응답 모두 적용」). */

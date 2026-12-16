@@ -29,6 +29,7 @@ test('EditorTransport는 exact origin의 v1 port로 binary를 caller detach 없�
         'content-change-events-v1',
         'format-state-v1',
         'page-nav-v1',
+        'agent-tools-v1',
         'password-save-v1',
       ]);
       server = ports[0];

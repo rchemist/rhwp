@@ -123,7 +123,7 @@ import { HostPasswordSave } from '@/embed/host-password-save';
 import { PasswordSaveError } from '../../npm/editor/password-save-contract.js';
 import { subscribeFieldChanges } from '@/embed/field-events';
 import { createHostShortcutRouter, type HostShortcutRouter } from '@/embed/host-shortcuts';
-import { subscribeContentChangeEvents } from '@/embed/content-events';
+import { AGENT_EDIT_APPLIED_EVENT, subscribeContentChangeEvents } from '@/embed/content-events';
 import { buildFormatState, type RhwpFormatStateV1 } from '@/embed/format-state';
 import type { EmbedRendererRuntimeRequestV1 } from '@/embed/rpc-router';
 import { enrichFontDecisionTrace } from '@/core/font-decision-trace';
@@ -2563,6 +2563,21 @@ const hostPasswordSave = new HostPasswordSave({
   completeHostSave,
 });
 
+/**
+ * embed `agent-tools-v1` — 내장 AI 도구를 호스트가 실행한다. 도구 코드는 처음 부를 때 불러온다.
+ * `__RHWP_AI__` 가 false 인 빌드에서는 처리기와 청크가 함께 사라진다.
+ */
+let agentToolsLoading: Promise<import('@/embed/agent-tools').AgentTools> | null = null;
+const loadAgentTools = () => {
+  agentToolsLoading ??= import('@/embed/agent-tools').then(({ createAgentTools }) => createAgentTools({
+    host: plugins.createHost('agent-tools'),
+    hasDocument: () => wasm.hasLoadedDocument() && documentAgent !== null,
+    changeSeq: () => documentAgent?.getDocumentRevision().changeSeq ?? 0,
+    markAgentEdit: () => eventBus.emit(AGENT_EDIT_APPLIED_EVENT),
+  }));
+  return agentToolsLoading;
+};
+
 installEmbedRuntime({
   hostWindow: window,
   parentWindow: window.parent,
@@ -2592,6 +2607,18 @@ installEmbedRuntime({
     ? { subscribePageChanged: embedSubscribePageChanged }
     : {}),
   handlers: {
+    ...(__RHWP_AI__ ? {
+      agentTools: {
+        async list() {
+          await initPromise;
+          return (await loadAgentTools()).list();
+        },
+        async call(name, input, options) {
+          await initPromise;
+          return (await loadAgentTools()).call(name, input, options);
+        },
+      },
+    } : {}),
     async ready() {
       await initPromise;
       return true;

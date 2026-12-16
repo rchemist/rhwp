@@ -39,6 +39,7 @@ export interface ContentChangeEventsDeps {
 }
 
 export const CONTENT_CHANGE_DEBOUNCE_MS = 250;
+export const AGENT_EDIT_APPLIED_EVENT = 'agent-edit-applied';
 
 function isAgentReason(reason: unknown): boolean {
   return typeof reason === 'string' && reason.includes('agent');
@@ -95,11 +96,23 @@ export function subscribeContentChangeEvents(
     schedule();
   };
 
+  // embed `agent-tools-v1` 이 적용을 끝낸 직후 알린다. 편집 경로의 사유는 사람 편집과 같아
+  // 구별되지 않으므로, 열린 창의 사유를 agent-edit 로 확정하고 바로 내보낸다 — 뒤이은 사람
+  // 편집이 같은 창에 섞이지 않는다. 문서가 바뀌지 않았으면(대기 중 알림 없음) 아무 일도 없다.
+  const onAgentApplied = () => {
+    if (pendingReason === null) return;
+    pendingReason = 'agent-edit';
+    if (timer !== null) clearTimeout(timer);
+    flush();
+  };
+
   const offMutated = bus.on('document-mutated', onMutation);
+  const offAgentApplied = bus.on(AGENT_EDIT_APPLIED_EVENT, onAgentApplied);
   const offChanged = bus.on('document-changed', onMutation);
   const offDirty = bus.on('document-dirty-changed', onDirtyChanged);
   return () => {
     offMutated();
+    offAgentApplied();
     offChanged();
     offDirty();
     if (timer !== null) {

@@ -24,6 +24,8 @@ const CAPABILITIES = [
   'format-state-v1',
   // 쪽 이동 요청·보이는 쪽 변경 알림(위와 같은 협상 모양).
   'page-nav-v1',
+  // 내장 AI 도구 목록·실행.
+  'agent-tools-v1',
   PASSWORD_SAVE_CAPABILITY,
 ];
 /** 이벤트마다 협상돼야 하는 capability. 목록에 없는 이벤트는 버린다. */
@@ -50,6 +52,8 @@ const HOST_SHORTCUT_IDS = new Set([
 const LONG_RUNNING_METHODS = new Set([
   'loadFile', 'getFontDecisionTrace', 'exportHwp', 'exportHwpVerify', 'exportHwpx', 'exportHml',
   'exportPasswordProtectedDocument',
+  // 긴 글을 한 번에 넣는 도구 호출은 10초를 넘길 수 있다.
+  'agentTools.call',
 ]);
 /**
  * trustedAppOrigin 옵션을 쓸 수 있는 studio URL 스킴. 기본 모드는 여전히 HTTP(S)만 받는다.

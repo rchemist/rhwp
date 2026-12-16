@@ -12,6 +12,7 @@ import type { AiToolCall, AiToolDef, AiToolResult } from '../provider/types.ts';
 import { validateToolInput, type ToolSchema } from './schema-validate.ts';
 import { cleanDocumentText, wrapDocumentContent } from './untrusted.ts';
 import { listCharts } from './write-tools.ts';
+import { NO_DOCUMENT_MESSAGE, isDocumentReleased, type ToolFailure, type ToolOutcome } from './tool-execution.ts';
 
 /** 한 결과에 담는 문서 텍스트 글자 수 상한 */
 export const MAX_RESULT_CHARS = 12000;
@@ -371,26 +372,28 @@ export const READ_TOOL_DEFS: readonly AiToolDef[] = READ_TOOLS.map((tool) => ({
   strict: false,
 }));
 
-/** 문서 해제·미로드 오류인가 — 플러그인 호스트가 `DOCUMENT_RELEASED` 로 던진다. */
-function isDocumentReleased(error: unknown): boolean {
-  return (error as { code?: unknown } | null)?.code === 'DOCUMENT_RELEASED';
-}
-
 /**
  * 도구 호출 하나를 실행해 결과를 돌려준다. 던지지 않는다 — 실패는 `isError` 결과로 모델에 알린다.
  * 성공 결과는 문서 내용 경계로 감싼다.
  */
 export function executeReadTool(host: ToolHost, call: AiToolCall, boundaryId: string): AiToolResult {
+  const outcome = runReadTool(host, call, boundaryId);
+  return { id: call.id, content: outcome.content, isError: !outcome.ok };
+}
+
+/** `executeReadTool` 에 실패 까닭까지 — embed `agent-tools-v1` 이 오류 코드를 고른다. */
+export function runReadTool(host: ToolHost, call: AiToolCall, boundaryId: string): ToolOutcome {
+  const fail = (content: string, failure: ToolFailure): ToolOutcome => ({ ok: false, content, failure });
   const tool = READ_TOOLS.find((candidate) => candidate.name === call.name);
-  if (!tool) return { id: call.id, content: `Unknown tool: ${call.name}`, isError: true };
+  if (!tool) return fail(`Unknown tool: ${call.name}`, 'refused');
   const checked = validateToolInput(tool.schema, call.input);
-  if (!checked.ok) return { id: call.id, content: `Invalid input: ${checked.error}`, isError: true };
+  if (!checked.ok) return fail(`Invalid input: ${checked.error}`, 'refused');
   try {
-    return { id: call.id, content: wrapDocumentContent(tool.run(host, checked.value), boundaryId), isError: false };
+    return { ok: true, content: wrapDocumentContent(tool.run(host, checked.value), boundaryId) };
   } catch (error) {
-    if (error instanceof ToolInputError) return { id: call.id, content: error.message, isError: true };
-    if (isDocumentReleased(error)) return { id: call.id, content: 'No document is open.', isError: true };
+    if (error instanceof ToolInputError) return fail(error.message, 'refused');
+    if (isDocumentReleased(error)) return fail(NO_DOCUMENT_MESSAGE, 'released');
     console.error('[AI] 도구 실행 실패', call.name, error);
-    return { id: call.id, content: 'Failed to read the document.', isError: true };
+    return fail('Failed to read the document.', 'failed');
   }
 }

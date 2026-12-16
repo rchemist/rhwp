@@ -124,7 +124,10 @@ function bindPort(
       return;
     }
     const passwordSave = isPasswordSaveMethod(data.method);
+    const agentTools = data.method === 'agentTools.list' || data.method === 'agentTools.call';
     const requiredCapability = passwordSave ? PASSWORD_SAVE_CAPABILITY : {
+      'agentTools.list': 'agent-tools-v1',
+      'agentTools.call': 'agent-tools-v1',
       getCommandErrorState: 'command-error-v1',
       getDocumentState: 'document-state-v1',
       getSelectionContext: 'selection-context-v1',
@@ -133,6 +136,7 @@ function bindPort(
       focusTarget: 'target-navigation-v1',
     }[data.method];
     if ((passwordSave && !handlers.passwordSave)
+      || (agentTools && !handlers.agentTools)
       || (requiredCapability && !clientCapabilities.includes(requiredCapability))) {
       response.error = {
         code: 'UNSUPPORTED_CAPABILITY',
@@ -167,9 +171,11 @@ function bindPort(
   port.start();
   const connected: EmbedConnectAccepted = {
     type: 'rhwp-connected', version: EMBED_PROTOCOL_VERSION, sessionId,
-    capabilities: EMBED_CAPABILITIES.filter(capability =>
-      capability !== PASSWORD_SAVE_CAPABILITY
-      || (handlers.passwordSave && clientCapabilities.includes(capability))),
+    capabilities: EMBED_CAPABILITIES.filter(capability => {
+      if (capability === 'agent-tools-v1') return handlers.agentTools !== undefined;
+      return capability !== PASSWORD_SAVE_CAPABILITY
+        || (handlers.passwordSave !== undefined && clientCapabilities.includes(capability));
+    }),
   };
   if (echoNonce !== undefined) connected.nonce = echoNonce;
   port.postMessage(connected);
@@ -239,7 +245,7 @@ async function handleLegacy(
     return;
   }
   try {
-    if (method === 'applyTextCommand' || method === 'revertTextCommand') {
+    if (method === 'applyTextCommand' || method === 'revertTextCommand' || method.startsWith?.('agentTools.')) {
       throw new Error('Legacy embed transport cannot execute document mutations.');
     }
     const result = await routeEmbedRequest(method, params, handlers, true);

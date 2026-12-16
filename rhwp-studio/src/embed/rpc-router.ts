@@ -9,6 +9,7 @@ import type {
   HostSaveAcknowledgment,
   PasswordProtectedDocumentExport,
   PasswordProtectedDocumentRequest,
+  RhwpAgentToolCallOptionsV1,
   SaveProtectionState,
 } from '../../../npm/editor/index.js';
 import type { HmlSaveState } from '../core/hml-save-capability.ts';
@@ -20,6 +21,7 @@ import {
   parseBodyParagraphTarget,
   parseRevertTextCommand,
 } from '../document-agent/contract.ts';
+import { validateAgentToolCall } from '../../../npm/editor/agent-tools-contract.js';
 import type {
   RhwpApplyTextCommandV1,
   RhwpBodyParagraphTargetV1,
@@ -64,6 +66,11 @@ export interface EmbedRpcHandlers {
   getHmlSaveState(): Promise<HmlSaveState>;
   exportHwpVerify(): Promise<unknown>;
   notifySaved(fileName?: string): Promise<EmbedNotifySavedResult>;
+  /** 내장 AI 도구(`agent-tools-v1`). AI 없는 빌드에는 없다. */
+  agentTools?: {
+    list(): Promise<unknown>;
+    call(name: string, input: unknown, options: RhwpAgentToolCallOptionsV1): Promise<unknown>;
+  };
   passwordSave?: {
     getState(): Promise<SaveProtectionState>;
     export(request: PasswordProtectedDocumentRequest): Promise<PasswordProtectedDocumentExport>;
@@ -229,6 +236,14 @@ export async function routeEmbedRequest(
     case 'focusTarget': return handlers.focusTarget(parseBodyParagraphTarget(
       assertOnlyParam(params, 'target', 'focusTarget params'),
     ));
+    case 'agentTools.list':
+      assertEmptyParams(params, 'agentTools.list params');
+      return handlers.agentTools?.list();
+    case 'agentTools.call': {
+      assertOnlyKeys(params, ['name', 'input', 'options'], 'agentTools.call params');
+      const request = validateAgentToolCall(params.name, params.input, params.options);
+      return handlers.agentTools?.call(request.name, request.input, request.options);
+    }
     // ── 브리지 확장 (P4) ──────────────────────────────────
     case 'automation.list': return handlers.automationList();
     case 'automation.menuModel': return handlers.automationMenuModel();

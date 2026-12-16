@@ -312,6 +312,48 @@ export interface RhwpContentChangedEventV1 {
   dirty: boolean;
 }
 
+/** `agent-tools-v1` 도구 정의. `inputSchema` 는 JSON Schema 입니다 */
+export interface RhwpAgentToolDefV1 {
+  name: string;
+  description: string;
+  inputSchema: object;
+  kind: 'read' | 'write' | 'command';
+}
+
+export interface RhwpAgentToolCallOptionsV1 {
+  /** 기본 `'apply'`. `'propose'` 는 제안만 만들고 문서를 바꾸지 않습니다 */
+  mode?: 'apply' | 'propose';
+  /** write·command 도구: 문서의 changeSeq 가 다르면 `STALE` 로 거절합니다 */
+  expectedChangeSeq?: number;
+  /** `<document_content id=…>` 경계 id. 없으면 studio 가 만듭니다 */
+  boundaryId?: string;
+}
+
+export interface RhwpAgentToolProposalV1 {
+  tool: string;
+  location: object;
+  prefix: string;
+  removed: string;
+  inserted: string;
+  suffix: string;
+  format?: object;
+  note?: string;
+}
+
+export interface RhwpAgentToolResultV1 {
+  schemaVersion: 1;
+  ok: boolean;
+  /** 내장 대화가 모델에 주는 글 그대로 */
+  content: string;
+  isError: boolean;
+  code?: 'REFUSED' | 'STALE' | 'NO_DOCUMENT' | 'UNKNOWN_TOOL' | 'INVALID_INPUT' | 'FAILED';
+  /** write 도구와 `run_command` */
+  proposal?: RhwpAgentToolProposalV1;
+  applied: boolean;
+  changeSeqBefore: number;
+  changeSeqAfter: number;
+}
+
 /** 호스트가 대신 받은 단축키 이벤트(`host-shortcut-v1`) */
 export interface RhwpHostShortcutEvent {
   schemaVersion: 1;
@@ -516,6 +558,11 @@ export declare class RhwpEditor {
   // ── 브리지 표면 ────────────────────────────────────────────────
 
   /** studio 커맨드·메뉴. `list()` 는 레지스트리 전체, `menuModel()` 은 실제 메뉴 구조 */
+  /** studio 의 AI 도구 (`agent-tools-v1`) */
+  readonly agentTools: {
+    list(): Promise<RhwpAgentToolDefV1[]>;
+    call(name: string, input: unknown, options?: RhwpAgentToolCallOptionsV1): Promise<RhwpAgentToolResultV1>;
+  };
   readonly commands: {
     list(): Promise<CommandInfo[]>;
     menuModel(): Promise<MenuNode[]>;

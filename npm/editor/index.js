@@ -37,6 +37,7 @@ import {
   validateSelectionContext,
   validateTextCommandReceipt,
 } from './document-agent-contract.js';
+import { validateAgentToolCall, validateAgentToolList, validateAgentToolResult } from './agent-tools-contract.js';
 
 const DEFAULT_STUDIO_URL = 'https://edwardkim.github.io/rhwp/';
 
@@ -745,6 +746,27 @@ export class RhwpEditor {
        */
       syncCursorFromCaret: () =>
         this._request('plugin.invoke', { id: 'hwpctrl', method: 'syncCursorFromCaret', args: [] }),
+    };
+  }
+
+  /**
+   * studio 의 AI 도구(`agent-tools-v1`)를 호스트가 실행합니다 — MCP 서버가 쓰는 통로입니다.
+   *
+   * `call()` 은 도구 실패를 던지지 않고 결과(`ok: false`, `code`)로 돌려줍니다. `mode: 'apply'`
+   * (기본)는 승인 카드 없이 바로 적용하며 쓰기 한 번이 undo 한 단계입니다. `'propose'` 는 문서를
+   * 바꾸지 않고 `proposal` 만 돌려줍니다. 결과의 문서 글은 `<document_content>` 로 감싸져 옵니다.
+   */
+  get agentTools() {
+    return {
+      list: async () => {
+        assertCapability(this._transport, 'agent-tools-v1');
+        return validateAgentToolList(await this._request('agentTools.list'));
+      },
+      call: async (name, input, options) => {
+        assertCapability(this._transport, 'agent-tools-v1');
+        const request = validateAgentToolCall(name, input, options);
+        return validateAgentToolResult(await this._request('agentTools.call', request));
+      },
     };
   }
 
