@@ -3779,7 +3779,8 @@ impl Renderer for SvgRenderer {
                 .text_faces
                 .select(&font_family, &glyph, style.is_visually_bold(), true)
         };
-        let attrs_for_cluster = |cluster_str: &str, fill: &str| {
+        let punctuation_family = std::cell::OnceCell::new();
+        let attrs_for_cluster = |cluster_str: &str, fill: &str, narrow_punctuation: bool| {
             let glyph = pua_glyph::display(&source_coverage, cluster_str, style);
             let measured_family =
                 super::measured_glyph_supplier::family(style, cluster_str).map(|family| {
@@ -3792,7 +3793,18 @@ impl Renderer for SvgRenderer {
             {
                 &old_hangul_font_family
             } else {
-                measured_family.as_ref().unwrap_or(&font_family)
+                measured_family.as_ref().unwrap_or_else(|| {
+                    if narrow_punctuation {
+                        punctuation_family.get_or_init(|| {
+                            super::svg_narrow_punctuation_font_family_chain(
+                                &style.font_family,
+                                style.is_visually_bold(),
+                            )
+                        })
+                    } else {
+                        &font_family
+                    }
+                })
             };
             let face = italic_face(cluster_str);
             let selected_family = face.as_ref().map(|face| format!("'{}'", face.family));
@@ -3897,6 +3909,31 @@ impl Renderer for SvgRenderer {
             super::glyph_fit_positions(metric_text, style, layout_positions, &char_positions);
         let glyph_advance =
             |char_idx: usize, cluster_str: &str| advance_in(&fit_positions, char_idx, cluster_str);
+        // 좁은 칸의 괄호·따옴표는 어느 글꼴이 선택되든 칸 안에 가둔다.
+        let punctuation_cell = |char_idx: usize, cluster_str: &str| {
+            super::glyph_fit::narrow_punctuation_svg_cell(
+                style,
+                cluster_str,
+                glyph_advance(char_idx, cluster_str),
+                font_size * ratio,
+            )
+        };
+        let text_length_attrs = |char_idx: usize, cluster_str: &str, cell: Option<f64>| {
+            let attrs = svg_cluster_text_length_attrs(
+                cluster_str,
+                glyph_advance(char_idx, cluster_str),
+                style,
+                script_advance_scale,
+                ratio,
+            );
+            match cell {
+                Some(cell) if attrs.is_empty() => format!(
+                    " textLength=\"{:.4}\" lengthAdjust=\"spacingAndGlyphs\"",
+                    cell / ratio
+                ),
+                _ => attrs,
+            }
+        };
         let is_middle_dot = super::render_tree::is_vector_middle_dot;
         let dot_radius = font_size * super::render_tree::MIDDLE_DOT_RADIUS_EM;
         let dot_cy_offset = -font_size * super::render_tree::MIDDLE_DOT_CY_OFFSET_EM;
@@ -3955,14 +3992,10 @@ impl Renderer for SvgRenderer {
                     }
                     let char_x = x + cluster_x(*char_idx, cluster_str) + dx;
                     let char_y = y + dy;
-                    let length_attrs = svg_cluster_text_length_attrs(
-                        cluster_str,
-                        glyph_advance(*char_idx, cluster_str),
-                        style,
-                        script_advance_scale,
-                        ratio,
-                    );
-                    let shadow_attrs = attrs_for_cluster(cluster_str, &shadow_color);
+                    let cell = punctuation_cell(*char_idx, cluster_str);
+                    let length_attrs = text_length_attrs(*char_idx, cluster_str, cell);
+                    let shadow_attrs =
+                        attrs_for_cluster(cluster_str, &shadow_color, cell.is_some());
                     let skew = italic_face(cluster_str)
                         .filter(|face| !face.slanted)
                         .map_or(0.0, |_| super::text_italic::SKEW_X);
@@ -4075,7 +4108,7 @@ impl Renderer for SvgRenderer {
                     } else {
                         &color
                     };
-                    let attrs = attrs_for_cluster(cluster_str, fill);
+                    let attrs = attrs_for_cluster(cluster_str, fill, false);
                     let outline = outline_attrs.as_deref().unwrap_or("");
                     self.output.push_str(&implicit_symbol_svg(
                         shape,
@@ -4149,16 +4182,11 @@ impl Renderer for SvgRenderer {
                     continue;
                 }
                 let char_x = x + cluster_x(*char_idx, cluster_str);
-                let length_attrs = svg_cluster_text_length_attrs(
-                    cluster_str,
-                    glyph_advance(*char_idx, cluster_str),
-                    style,
-                    script_advance_scale,
-                    ratio,
-                );
+                let cell = punctuation_cell(*char_idx, cluster_str);
+                let length_attrs = text_length_attrs(*char_idx, cluster_str, cell);
                 let common_attrs = match &outline_attrs {
-                    Some(stroke) => attrs_for_cluster(cluster_str, "none") + stroke,
-                    None => attrs_for_cluster(cluster_str, &color),
+                    Some(stroke) => attrs_for_cluster(cluster_str, "none", cell.is_some()) + stroke,
+                    None => attrs_for_cluster(cluster_str, &color, cell.is_some()),
                 };
                 let glyph_text = pua_glyph::display(&source_coverage, cluster_str, style);
                 let skew = italic_face(cluster_str)

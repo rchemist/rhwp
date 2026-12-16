@@ -4136,6 +4136,59 @@ pub(crate) fn render_font_family_names_for_weight(font_family: &str, bold: bool)
     families
 }
 
+/// 좁은 원본 칸의 괄호·따옴표에 쓰는 SVG font-family 체인.
+///
+/// SVG는 그릴 때 어느 글꼴이 선택되는지 알 수 없고(`<img>`로 그리면 웹폰트도 없다)
+/// 잉크를 잴 수 없다. 문서 글꼴과 그 별칭·선언 대체 뒤, 일반 CJK 폴백 앞에
+/// 비례폭 괄호·따옴표를 가진 글꼴을 둔다. 설치된 문서 글꼴은 그대로 쓰이고, 대체될
+/// 때에도 잉크가 상자 가운데에 있어 `textLength` 상자 안에 가운데로 놓인다.
+pub(crate) fn svg_narrow_punctuation_font_family_chain(font_family: &str, bold: bool) -> String {
+    let fallback = generic_fallback_for_weight(
+        internal_font_family_members(font_family)
+            .first()
+            .copied()
+            .unwrap_or(""),
+        bold,
+    );
+    let fallback: Vec<&str> = internal_font_family_members(&fallback)
+        .into_iter()
+        .map(|family| family.trim_matches('\''))
+        .collect();
+    let mut names = render_font_family_names_for_weight(font_family, bold);
+    let own = names
+        .iter()
+        .position(|name| fallback.first() == Some(&name.as_str()))
+        .unwrap_or(names.len());
+    let mut insert_at = own.max(1.min(names.len()));
+    // 함초롬의 영문 family 이름은 같은 글꼴이라 비례폭 대체보다 앞에 둔다.
+    let same_face = match names.first().map(String::as_str) {
+        Some("함초롬바탕") => Some("HCR Batang"),
+        Some("함초롬돋움") => Some("HCR Dotum"),
+        _ => None,
+    };
+    for family in same_face
+        .into_iter()
+        .chain(["Times New Roman", "Apple SD Gothic Neo"])
+    {
+        if let Some(found) = names.iter().position(|name| name == family) {
+            if found < insert_at {
+                continue;
+            }
+            names.remove(found);
+        }
+        names.insert(insert_at, family.to_string());
+        insert_at += 1;
+    }
+    names
+        .into_iter()
+        .map(|family| match family.as_str() {
+            "serif" | "sans-serif" | "monospace" => family,
+            _ => css_single_quoted_font_family(&family),
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 /// Canvas 2D 렌더용 인용 font-family 체인.
 ///
 /// [#3314] Canvas API가 요구하는 인용 형식을 유지하면서, 굵기 접미사 face

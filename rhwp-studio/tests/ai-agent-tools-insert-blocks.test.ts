@@ -236,9 +236,9 @@ test('insert_blocks', { skip: !wasmAvailable && 'pkg/ WASM 빌드가 없습니�
     const cell = ([paragraph, control]: number[], index: number) =>
       JSON.parse(d.doc.getCellProperties(0, paragraph, control, index));
     assert.deepEqual([0, 1, 2, 3].map((index) => cell(tables[0], index).isHeader), [true, true, false, false]);
-    // 긴 글 열이 넓다(6 : 32). 글이 짧은 표는 열이 같다.
+    // 긴 글 열이 넓다. 글이 짧은 표는 열이 같다.
     const [short, long] = [cell(tables[0], 0).width, cell(tables[0], 1).width];
-    assert.ok(Math.abs(long / short - 32 / 6) < 0.01, `${short} ${long}`);
+    assert.ok(long > short * 3, `${short} ${long}`);
     assert.ok(Math.abs(cell(tables[1], 0).width - cell(tables[1], 1).width) <= 1);
   });
 
@@ -269,6 +269,73 @@ test('insert_blocks', { skip: !wasmAvailable && 'pkg/ WASM 빌드가 없습니�
     assert.throws(() => size({ table: 3, columnWidths: [1] }), refused(/no table 3/));
     assert.throws(() => size({ table: 2, columnWidths: [1] }), refused(/has 2/));
     assert.throws(() => size({ columnWidths: [1, 1] }), refused(/find or with table/));
+  });
+
+  const tablesOf = (d: Awaited<ReturnType<typeof openBlankDocument>>) => d.paragraphs()
+    .flatMap((row, i) => Array.from({ length: row.controls }, (_, control) => control)
+      .filter((control) => { try { d.doc.getTableDimensions(0, i, control); return true; } catch { return false; } })
+      .map((control) => [i, control]));
+  const firstRow = (d: Awaited<ReturnType<typeof openBlankDocument>>, [paragraph, control]: number[], count: number) =>
+    Array.from({ length: count }, (_, cell) =>
+      JSON.parse(d.doc.getCellProperties(0, paragraph, control, cell)).width as number);
+
+  await t.test('열 너비: 라벨·숫자 열은 한 줄 폭, 긴 글 열이 넓고, 좁게 준 라벨 열은 넓힌다', async () => {
+    const d = await openBlankDocument();
+    const rows = [
+      ['평가 부문', '평가 내용', '배점', '대응 절'],
+      ['사업 이해도', '사업 배경·목적과 현황 분석의 정확성을 평가한다', '10', '1.1, 1.2, 1.3'],
+      ['지원', '하자보수 체계, 교육·기술 이전 계획의 적정성', '5', '7.1, 7.2'],
+    ];
+    await prepareWrite(d.host, call({ position: 'end', blocks: [
+      { type: 'table', rows, header: true },
+      { type: 'table', rows, header: true, columnWidths: [1, 10, 1, 1] },
+    ] })).apply();
+    const [auto, given] = tablesOf(d);
+    const [label, long, score, sections] = firstRow(d, auto, 4);
+    assert.ok(long > label && long > sections && score < sections && score < label, `${[label, long, score, sections]}`);
+    // 한 줄 폭: 라벨 글은 반각 11칸(500씩) + 칸 안 여백.
+    assert.ok(label >= 11 * 500 + 1020, `${label}`);
+    const widths = firstRow(d, given, 4);
+    assert.equal(widths.reduce((a, b) => a + b, 0), label + long + score + sections, '표 너비는 그대로');
+    assert.ok(widths[0] >= 11 * 500 + 1020 && widths[1] > widths[0], `${widths}`);
+    // 수량 열은 오른쪽, 절 번호 목록은 왼쪽(머리 행은 가운데).
+    const align = (cell: number) =>
+      JSON.parse(d.doc.getCellParaPropertiesAt(0, auto[0], auto[1], cell, 0)).alignment;
+    assert.deepEqual([align(2), align(6), align(7)], ['center', 'right', 'left']);
+  });
+
+  await t.test('표 뒤 제목: 표 아래 바깥 여백을 제목 위 간격만큼 넓힌다', async () => {
+    const d = await openBlankDocument();
+    const table = { type: 'table', rows: [['a', 'b']] };
+    await prepareWrite(d.host, call({ position: 'end', blocks: [
+      table, { type: 'heading', level: 1, text: '새 절' }, table, { type: 'paragraph', text: '이어지는 글' }, table,
+    ] })).apply();
+    const gap = (index: number) => {
+      const [paragraph, control] = tablesOf(d)[index];
+      return JSON.parse(d.doc.getTableProperties(0, paragraph, control)).outerBottom as number;
+    };
+    assert.deepEqual([gap(0), gap(1), gap(2)], [1600, 1000, 1000]);
+    // 이미 있는 표 뒤에 제목을 넣어도 같다.
+    await prepareWrite(d.host, call({ position: 'end', blocks: [{ type: 'heading', level: 2, text: '다음 절' }] })).apply();
+    assert.equal(gap(2), 1200, '표 뒤 빈 문단에 쓴 제목도 표 바로 뒤다');
+  });
+
+  await t.test('format_paragraph 는 문단 앞에서 쪽 나눔과 다음 문단과 함께를 켜고 끈다', async () => {
+    const d = await openBlankDocument();
+    await prepareWrite(d.host, call({ position: 'end', blocks: [
+      { type: 'paragraph', text: '앞 글' }, { type: 'paragraph', text: '새 쪽 제목' },
+    ] })).apply();
+    const set = (input: Record<string, unknown>) => prepareWrite(d.host, {
+      id: 'f', name: 'format_paragraph', input: { find: '새 쪽 제목', ...input },
+    }).apply();
+    await set({ pageBreakBefore: true, keepWithNext: true });
+    const props = () => JSON.parse(d.doc.getParaPropertiesAt(0, 1));
+    assert.deepEqual([props().pageBreakBefore, props().keepWithNext], [true, true]);
+    assert.equal(d.pageCount(), 2);
+    assert.match(d.pageText(1), /새 쪽 제목/);
+    assert.equal(d.paragraphs().length, 2, '쪽 나누기 문단을 넣지 않는다');
+    await set({ pageBreakBefore: false });
+    assert.equal(d.pageCount(), 1);
   });
 
   await t.test('autoNumber true 는 개요 번호를 둔다(번호 끈 제목 뒤에서도)', async () => {
