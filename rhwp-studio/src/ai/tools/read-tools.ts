@@ -21,6 +21,36 @@ export const MAX_SEARCH_HITS = 50;
 const SEARCH_CONTEXT_CHARS = 40;
 const MAX_FIELD_VALUE_CHARS = 500;
 
+interface OutlineEntry {
+  level: number; number: string; title: string; page: number; section: number; paragraph: number;
+}
+
+/**
+ * 번호를 끈 개요 제목 — 개요 스타일인데 문단 머리가 없는 본문 문단. 개요 탐색 질의는 번호가
+ * 있는 개요만 주므로 여기서 더한다(`insert_blocks` 제목의 기본 모양이다).
+ */
+function unnumberedHeadings(doc: DocumentReader): OutlineEntry[] {
+  const found: OutlineEntry[] = [];
+  for (let section = 0; section < doc.getSectionCount(); section += 1) {
+    for (let paragraph = 0; paragraph < doc.getParagraphCount(section); paragraph += 1) {
+      const style = JSON.parse(doc.getStyleAt(section, paragraph)) as { name?: string };
+      const level = /^(?:개요|Outline) ([1-7])$/.exec(style.name ?? '')?.[1];
+      if (!level) continue;
+      const length = doc.getParagraphLength(section, paragraph);
+      const title = length > 0 ? doc.getTextRange(section, paragraph, 0, length).trim() : '';
+      if (!title) continue;
+      const props = JSON.parse(doc.getParaPropertiesAt(section, paragraph)) as { headType?: string };
+      if (props.headType !== 'None') continue;
+      const spot = JSON.parse(doc.getPageOfPosition(section, paragraph)) as { ok?: boolean; page?: number };
+      found.push({
+        level: Number(level), number: '', title, section, paragraph,
+        page: spot.ok && spot.page !== undefined ? spot.page + 1 : 0,
+      });
+    }
+  }
+  return found;
+}
+
 /** 도구가 문서에서 읽는 것의 전부 — `HwpDocument` 의 부분집합. 테스트는 이것만 흉내 낸다. */
 export interface DocumentReader {
   getDocumentInfo(): string;
@@ -29,6 +59,9 @@ export interface DocumentReader {
   getParagraphLength(section: number, paragraph: number): number;
   getTextRange(section: number, paragraph: number, offset: number, count: number): string;
   getOutlineNavigation(): string;
+  getStyleAt(section: number, paragraph: number): string;
+  getParaPropertiesAt(section: number, paragraph: number): string;
+  getPageOfPosition(section: number, paragraph: number): string;
   /** 쪽에 그려진 글 조각들(표 칸 포함). `page` 는 0부터. */
   getPageTextLayout(page: number): string;
   searchAllText(query: string, caseSensitive: boolean, includeCells: boolean): string;
@@ -150,17 +183,18 @@ const READ_TOOLS: readonly ReadTool[] = [
   },
   {
     name: 'get_outline',
-    description: 'Get the document outline (numbered outline headings) with level, number, title, '
-      + 'page (1-based), section and paragraph (0-based). Empty when the document uses no outline numbering.',
+    description: 'Get the document outline (outline headings) with level, number (empty for headings without '
+      + 'automatic numbering), title, page (1-based), section and paragraph (0-based). Empty when the document has '
+      + 'no outline headings.',
     schema: NO_INPUT,
     run: (host) => host.read((doc) => {
-      const parsed = JSON.parse(doc.getOutlineNavigation()) as {
-        outline?: Array<{ level: number; number: string; title: string; page: number; section: number; paragraph: number }>;
-      };
+      const parsed = JSON.parse(doc.getOutlineNavigation()) as { outline?: OutlineEntry[] };
+      const entries = [...(parsed.outline ?? []), ...unnumberedHeadings(doc)]
+        .sort((a, b) => a.section - b.section || a.paragraph - b.paragraph);
       const items: Array<Record<string, unknown>> = [];
       let used = 0;
       let truncated = false;
-      for (const item of parsed.outline ?? []) {
+      for (const item of entries) {
         const title = cleanDocumentText(item.title);
         if (used + title.length > MAX_RESULT_CHARS) { truncated = true; break; }
         used += title.length;

@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { executeReadTool } from '../src/ai/tools/read-tools.ts';
 import { WriteRefused, prepareWrite } from '../src/ai/tools/write-tools.ts';
 import { openBlankDocument, wasmAvailable } from './support/ai-wasm-doc.ts';
 
@@ -60,7 +61,40 @@ test('insert_blocks', { skip: !wasmAvailable && 'pkg/ WASM 빌드가 없습니�
       { type: 'heading', level: 1, text: '가' }, { type: 'numbered', items: ['a', 'b'] },
       { type: 'heading', level: 1, text: '나' }, { type: 'numbered', items: ['c'] },
     ] })).apply();
-    assert.equal(d.pageText(0).replace(/\s/g, ''), '1.가1.a2.b2.나1.c');
+    assert.equal(d.pageText(0).replace(/\s/g, ''), '가1.a2.b나1.c');
+  });
+
+  await t.test('제목은 기본으로 번호 없이 개요 스타일만 쓰고 get_outline 에 남는다', async () => {
+    const d = await openBlankDocument();
+    const before = d.snapshot();
+    await prepareWrite(d.host, call({ position: 'end', blocks: [
+      { type: 'heading', level: 1, text: '1. 목적' }, { type: 'heading', level: 1, text: '2. 범위' },
+      { type: 'heading', level: 2, text: '가. 대상' }, { type: 'paragraph', text: '본문' },
+    ] })).apply();
+    assert.equal(d.transactions(), 1);
+    assert.equal(d.pageText(0), '1. 목적2. 범위가. 대상본문');
+    assert.deepEqual(d.paragraphs().map((row) => [row.style, row.head]),
+      [['개요 1', 'None'], ['개요 1', 'None'], ['개요 2', 'None'], ['바탕글', 'None']]);
+    const outline = executeReadTool(d.host, { id: 'o', name: 'get_outline', input: {} }, 'b');
+    assert.match(outline.content, /"level":1,"number":"","title":"1\. 목적","page":1,"section":0,"paragraph":0/);
+    assert.match(outline.content, /"level":2,"number":"","title":"가\. 대상","page":1,"section":0,"paragraph":2/);
+    assert.doesNotMatch(outline.content, /"title":"본문"/);
+    d.undo();
+    assert.deepEqual(d.snapshot(), before);
+  });
+
+  await t.test('autoNumber true 는 개요 번호를 둔다(번호 끈 제목 뒤에서도)', async () => {
+    const d = await openBlankDocument();
+    const before = d.snapshot();
+    await prepareWrite(d.host, call({ position: 'end', blocks: [
+      { type: 'heading', level: 1, text: '머리말' },
+      { type: 'heading', level: 1, text: '목적', autoNumber: true },
+      { type: 'heading', level: 1, text: '범위', autoNumber: true },
+    ] })).apply();
+    assert.equal(d.pageText(0).replace(/\s/g, ''), '머리말1.목적2.범위');
+    assert.deepEqual(d.paragraphs().map((row) => row.head), ['None', 'Outline', 'Outline']);
+    d.undo();
+    assert.deepEqual(d.snapshot(), before);
   });
 
   await t.test('after: 지정한 문단 뒤에 넣고 앞 문단의 직접 서식을 물려받지 않는다', async () => {

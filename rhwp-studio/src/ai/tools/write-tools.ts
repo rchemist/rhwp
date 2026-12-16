@@ -299,6 +299,12 @@ const WRITE_SCHEMAS: Record<WriteToolName, ToolSchema> = {
                 + 'items; table needs rows (header optional); page_break takes nothing else.',
             },
             level: { type: 'integer', minimum: 1, maximum: 6, description: 'Heading level.' },
+            autoNumber: {
+              type: 'boolean',
+              description: 'Heading only. Default false: the heading shows exactly its text, so write any number yourself '
+                + '("1. 목적"). Set true only to let the document\'s outline numbering number it, and then leave the '
+                + 'number out of text.',
+            },
             text: { type: 'string', maxLength: MAX_BLOCK_TEXT_CHARS, description: 'Heading or paragraph text.' },
             style: {
               type: 'string', minLength: 1, maxLength: 100,
@@ -1352,7 +1358,7 @@ function prepareTable(host: WriteHost, input: Record<string, unknown>): WritePro
 }
 
 type Block =
-  | { type: 'heading'; level: number; text: string }
+  | { type: 'heading'; level: number; text: string; autoNumber?: boolean }
   | { type: 'paragraph'; text: string; style?: string }
   | { type: 'bullets' | 'numbered'; items: string[] }
   | { type: 'table'; rows: string[][]; header?: boolean }
@@ -1360,7 +1366,7 @@ type Block =
 
 /** 블록 종류별 [필수, 선택] 필드. */
 const BLOCK_FIELDS: Record<Block['type'], [readonly string[], readonly string[]]> = {
-  heading: [['level', 'text'], []],
+  heading: [['level', 'text'], ['autoNumber']],
   paragraph: [['text'], ['style']],
   bullets: [['items'], []],
   numbered: [['items'], []],
@@ -1458,6 +1464,11 @@ function setParagraphShape(
   if (length > 0) ok(doc.setCharShapeId(section, paragraph, 0, length, style.charShapeId), 'setCharShapeId');
 }
 
+function isNumberedHead(doc: DocumentWriter, section: number, paragraph: number): boolean {
+  const { headType } = JSON.parse(doc.getParaPropertiesAt(section, paragraph)) as { headType?: string };
+  return headType === 'Outline' || headType === 'Number';
+}
+
 function paraShapeIdAt(doc: DocumentWriter, section: number, paragraph: number): number | undefined {
   return (JSON.parse(doc.getParaPropertiesAt(section, paragraph)) as { paraShapeId?: number }).paraShapeId;
 }
@@ -1517,6 +1528,8 @@ function prepareBlocks(host: WriteHost, input: Record<string, unknown>): WritePr
         /** 마지막으로 쓴 문단. 첫 문단을 만들기 전에는 null. */
         let at: number | null = null;
         let first = 0;
+        /** 스타일별 '번호 끈' 문단 모양 — 처음 만든 것을 다시 쓴다. */
+        const unnumberedShapes = new Map<number, number | undefined>();
         /** 표 뒤에 생긴 빈 문단 — 다음 블록이 그대로 쓴다. */
         let spare: number | null = null;
         let pageBreak = false;
@@ -1567,7 +1580,13 @@ function prepareBlocks(host: WriteHost, input: Record<string, unknown>): WritePr
               break;
             case 'heading': {
               const style = headingStyle(styles, block.level);
-              const paragraph = write(block.text, style ?? body);
+              const off = style && !block.autoNumber ? unnumberedShapes.get(style.id) : undefined;
+              const paragraph = write(block.text, style ?? body, off);
+              // 개요 스타일의 자동 번호를 끈다(한/글의 '개요 끄기' 와 같다). 스타일과 모양은 남는다.
+              if (style && !block.autoNumber && off === undefined && isNumberedHead(target, section, paragraph)) {
+                ok(target.applyParaFormat(section, paragraph, listProps(target, 'none')), 'applyParaFormat');
+                unnumberedShapes.set(style.id, paraShapeIdAt(target, section, paragraph));
+              }
               const length = target.getParagraphLength(section, paragraph);
               if (!style && length > 0) {
                 ok(target.applyCharFormat(section, paragraph, 0, length,

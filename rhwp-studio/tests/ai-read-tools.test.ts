@@ -25,6 +25,9 @@ function reader(overrides: Partial<DocumentReader> = {}): DocumentReader {
     getOutlineNavigation: () => JSON.stringify({ outline: [
       { level: 1, number: '1.', title: '개요\r\n', page: 1, section: 0, paragraph: 0 },
     ] }),
+    getStyleAt: () => JSON.stringify({ id: 0, name: '바탕글' }),
+    getParaPropertiesAt: () => JSON.stringify({ headType: 'None' }),
+    getPageOfPosition: () => JSON.stringify({ ok: true, page: 0 }),
     getPageTextLayout: (i) => JSON.stringify({ runs: [
       { text: `쪽${i + 1} 첫 줄`, secIdx: 0, paraIdx: 0 },
       { text: '둘째 줄', secIdx: 0, paraIdx: 1 },
