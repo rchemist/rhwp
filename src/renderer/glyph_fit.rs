@@ -160,6 +160,71 @@ pub(crate) fn hft_quote_ink_offset(
     .then_some(em * bearing / 1000.0 - physical_bearing)
 }
 
+/// 쌍을 이루는 괄호·따옴표. 전각 글꼴은 이 글자들의 잉크를 상자 한쪽에만 둔다.
+fn is_paired_punctuation(ch: char) -> bool {
+    matches!(
+        ch,
+        '(' | ')'
+            | '['
+            | ']'
+            | '{'
+            | '}'
+            | '\u{2018}'
+            | '\u{2019}'
+            | '\u{201C}'
+            | '\u{201D}'
+            | '\u{3008}'..='\u{3011}'
+            | '\u{3014}'..='\u{301B}'
+            | '\u{FF08}'
+            | '\u{FF09}'
+            | '\u{FF3B}'
+            | '\u{FF3D}'
+            | '\u{FF5B}'
+            | '\u{FF5D}'
+    )
+}
+
+/// 대체 글꼴의 괄호·따옴표를 원본의 좁은 칸에 놓는 `(가로 배율, x 이동)`.
+///
+/// 전각 대체 글꼴은 잉크가 상자 한쪽에 있어, 상자를 좁은 칸 가운데에 놓으면 잉크가
+/// 옆 글자 위로 나간다(`‘`가 다음 음절에 덮여 사라진다). 이때는 잉크를 칸 가운데에
+/// 놓고, 잉크가 칸보다 넓을 때만 누른다. 원 글꼴(HCR Batang)도 좁은 칸의 가운데에
+/// 잉크를 둔다. 상자 폭이 원본 자연 폭의 1.1배 이내인 설치 글꼴은 `None`이다.
+///
+/// `ink`는 `(원점에서 잉크 왼쪽 끝까지의 거리, 잉크 폭)`이다.
+pub(crate) fn paired_punctuation_ink_fit(
+    style: &TextStyle,
+    cluster: &str,
+    layout_cluster_advance: f64,
+    visual_width: f64,
+    ink: Option<(f64, f64)>,
+) -> Option<(f64, f64)> {
+    let mut characters = cluster.chars();
+    let character = characters.next()?;
+    if characters.next().is_some()
+        || !is_paired_punctuation(character)
+        || style.fixed_glyph_advances
+    {
+        return None;
+    }
+    let cell = style.glyph_fit_advance(layout_cluster_advance)? * style.script_advance_scale();
+    let (ink_left, ink_width) = ink?;
+    if !(cell > 0.0 && ink_width > 0.0 && ink_width.is_finite() && ink_left.is_finite()) {
+        return None;
+    }
+    // 음수 자간은 칸에 남아 있으므로 설치 글꼴 판정에는 자간 전의 폭을 쓴다.
+    let natural = if style.letter_spacing < 0.0 && style.font_size > 0.0 {
+        cell / (1.0 + style.letter_spacing / style.font_size).max(0.5)
+    } else {
+        cell
+    };
+    if visual_width.is_nan() || visual_width <= natural * 1.1 + 0.25 {
+        return None;
+    }
+    let scale = (cell / ink_width).min(1.0);
+    Some((scale, (cell - ink_width * scale) / 2.0 - ink_left * scale))
+}
+
 /// Canvas 폰트의 glyph를 레이아웃 advance 칸에 놓을 `(가로 배율, x 이동)`을 계산한다.
 ///
 /// 양수 문자 간격은 다음 cluster의 시작 위치를 바꾸는 값이므로 glyph 폭 맞춤과
@@ -175,6 +240,8 @@ pub(crate) fn hft_quote_ink_offset(
 ///   0.1~0.5배 실선처럼 눌렸다.
 /// - 한글 음절·한자는 글자 상자를 채우도록 그린 glyph라 종전처럼 상자 폭을
 ///   advance에 맞춘다.
+/// - 괄호·따옴표가 칸보다 넓은 대체 glyph면 [`paired_punctuation_ink_fit`]이 잉크를
+///   칸 가운데에 놓는다.
 /// - `fixed_glyph_advances` 텍스트(HFT 자동 쪽번호)는 원본 폭 점유 계약이라
 ///   종전처럼 상자 폭을 맞추고, ASCII는 양방향으로 맞춘다.
 pub(crate) fn canvas_cluster_fit(
@@ -280,6 +347,11 @@ pub(crate) fn canvas_cluster_fit(
                 return Some((1.0, (advance - visual_width) / 2.0));
             }
         }
+    }
+    if let Some(fit) =
+        paired_punctuation_ink_fit(style, cluster, layout_cluster_advance, visual_width, ink)
+    {
+        return Some(fit);
     }
     // 호출자가 선택한 프로그램은 전진과 잉크 폭을 구분한다. 원본 HFT 선언이나
     // 폭 표의 신뢰만으로 일반 대체 face의 기존 맞춤까지 차단하지 않는다.

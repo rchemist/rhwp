@@ -502,9 +502,7 @@ pub struct WebCanvasRenderer {
     /// [#doorwest-perf] (font, text) → measure_text 값 캐시. 같은 렌더 안에서 브라우저
     /// 측정은 (font, text)에 결정적이므로 재사용해도 같은 값이다. TextMetrics 객체 재사용
     /// 대신 값(width·잉크 박스)을 저장해 경계 호출을 없앤다.
-    measure_cache: std::cell::RefCell<
-        std::collections::HashMap<(String, String), (f64, f64, f64)>,
-    >,
+    measure_cache: std::cell::RefCell<std::collections::HashMap<(String, String), (f64, f64, f64)>>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -610,7 +608,9 @@ impl WebCanvasRenderer {
 
     /// ctx.save()와 같지만 뒤따르는 restore에서 font 복귀 여부를 판정할 수 있게 기록한다.
     fn save_tracked(&self) {
-        self.font_save_stack.borrow_mut().push(self.font_dirty.get());
+        self.font_save_stack
+            .borrow_mut()
+            .push(self.font_dirty.get());
         self.font_dirty.set(false);
         self.ctx.save();
     }
@@ -3014,6 +3014,7 @@ impl Renderer for WebCanvasRenderer {
                     &clusters,
                     symbol_sources.as_deref(),
                     &char_positions,
+                    &fit_positions,
                     visual_positions.as_ref(),
                     x,
                     y,
@@ -3221,10 +3222,18 @@ impl Renderer for WebCanvasRenderer {
                         let end = *char_idx + cluster_str.chars().count();
                         let advance = char_positions.get(end).copied().unwrap_or(0.0)
                             - char_positions[*char_idx];
-                        let glyph_width = self
-                            .measure_text_cached(cluster_str)
-                            .map_or(0.0, |metrics| metrics.width());
-                        let scale = super::halfwidth_punct_paint_scale(advance, glyph_width);
+                        // 대체 글꼴의 전각 따옴표를 상자째 누르면 잉크가 실선이 된다.
+                        let (scale, fit_dx) = self
+                            .paired_punctuation_fit(cluster_str, style, advance, 1.0)
+                            .unwrap_or_else(|| {
+                                let glyph_width = self
+                                    .measure_text_cached(cluster_str)
+                                    .map_or(0.0, |metrics| metrics.width());
+                                (
+                                    super::halfwidth_punct_paint_scale(advance, glyph_width),
+                                    0.0,
+                                )
+                            });
                         // [#doorwest-perf] draw_faux_bold_outline 은 bold·단일 문자·text_paint
                         // 없음 사전 조건에서 stroke_space 를 보기 전에 false 로 반환한다 —
                         // 조건이 어긋나면 getTransform 경계 호출을 생략해도 호출 결과가 같다.
@@ -3234,7 +3243,7 @@ impl Renderer for WebCanvasRenderer {
                             .then(|| self.ctx.get_transform().ok())
                             .flatten();
                         self.save_tracked();
-                        self.ctx.translate(char_x, y).unwrap_or(());
+                        self.ctx.translate(char_x + fit_dx, y).unwrap_or(());
                         self.ctx.scale(scale, 1.0).unwrap_or(());
                         self.apply_synthetic_italic(synthetic_italic);
                         let painted = stroke_space.as_ref().is_some_and(|space| {
@@ -4055,6 +4064,7 @@ impl WebCanvasRenderer {
         clusters: &[(usize, String)],
         symbol_sources: Option<&[char]>,
         char_positions: &[f64],
+        fit_positions: &[f64],
         visual_positions: Option<&super::text_direction::VisualTextPositions<'_>>,
         x: f64,
         y: f64,
@@ -4171,10 +4181,15 @@ impl WebCanvasRenderer {
                 let stroke_space = (!stroke && faux_width.is_some())
                     .then(|| ctx.get_transform().ok())
                     .flatten();
+                let advance = fit_positions
+                    .get(*char_idx + cs.chars().count())
+                    .map_or(0.0, |end| end - fit_positions[*char_idx]);
+                let fit = self.paired_punctuation_fit(glyph_text, style, advance, ratio);
+                let (fit_scale, fit_dx) = fit.unwrap_or((1.0, 0.0));
                 ctx.save();
-                ctx.translate(char_x, char_y).unwrap_or(());
-                if has_ratio || synthetic_italic {
-                    ctx.scale(ratio, 1.0).unwrap_or(());
+                ctx.translate(char_x + fit_dx, char_y).unwrap_or(());
+                if has_ratio || synthetic_italic || fit.is_some() {
+                    ctx.scale(ratio * fit_scale, 1.0).unwrap_or(());
                     self.apply_synthetic_italic(synthetic_italic);
                 }
                 let outlined = stroke_space.as_ref().is_some_and(|space| {
@@ -4246,6 +4261,28 @@ impl WebCanvasRenderer {
             // 일반 텍스트 (그림자 위에 원본)
             render_pass(&self.ctx, 0.0, 0.0, &text_color_css, false, "", 0.0);
         }
+    }
+
+    /// 현재 글꼴의 잉크를 재어 [`super::paired_punctuation_ink_fit`]을 적용한다.
+    fn paired_punctuation_fit(
+        &self,
+        cluster: &str,
+        style: &TextStyle,
+        advance: f64,
+        ratio: f64,
+    ) -> Option<(f64, f64)> {
+        let metrics = self.measure_text_cached(cluster)?;
+        let left = metrics.actual_bounding_box_left();
+        super::paired_punctuation_ink_fit(
+            style,
+            cluster,
+            advance,
+            metrics.width() * ratio,
+            Some((
+                -left * ratio,
+                (left + metrics.actual_bounding_box_right()) * ratio,
+            )),
+        )
     }
 
     /// CanvasKit의 missing-glyph 경로와 같은 합성 PUA 기호 벡터 폴백.

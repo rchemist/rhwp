@@ -40,6 +40,7 @@ e2e 스크립트의 **단일 권위 목록**이다. 파일 추가/변경/폐기 
 | `canvas-render-diff.test.mjs` | 상시 | active | Browser canvas visual diff between the legacy PageRenderTree path  | — | npm+CI |  |
 | `canvas-font-alias-issue9077.test.mjs` | 상시 | active | #9077 미공급/공급된 TTF·intrinsic 별칭의 실제 Studio font setter·measureText·fillText 선택 | 라이선스 확인 RHWPHostFixture TTF | npm e2e:issue-9077 | 웹/로컬 공급을 원시 Canvas와 픽셀·폭 비교; 문서 조판 golden 아님 |
 | `canvas-metric-recovery.test.mjs` | 상시 | active | #7084 실제 CanvasView descriptor 오류의 1회 자동 복구·지속 오류 제한·오래된 view 거부·일반 오류 분리 | issue3587/c-form-labnote-001-stage11-filled.hwp/.hwpx | npm e2e:canvas-metric-recovery | 통제 오류 주입, 자연 발생 폰트 장애와 구분 |
+| `canvas-paired-punctuation-ink.test.mjs` | 상시 | active | 전각 대체 글꼴의 괄호·따옴표 잉크가 원본 글자 칸 안에 있는지(눌러 그리는 따옴표·그림자 효과 경로 포함) | 빈 문서에 합성 문장 | npm e2e:paired-punctuation-ink | 외부 웹글꼴을 끈 번들 대체 글꼴 조건 |
 | `canvaskit-font-coverage.test.mjs` | 상시 | active | CanvasKit 번들 폰트와 exact TTC GlyphRun 등록/픽셀 replay 검증 | — | npm+CI |  |
 | `canvaskit-font-preparation-issue7688.test.mjs` | 상시 | active | #7688 명시 CanvasKit의 문서 글꼴 준비·Regular/Bold 실제 outline 선택·자원 실패 Canvas2D fallback | group-drawing-02.hwp, 번들 NotoSerifKR | npm e2e:issue-7688-fonts | software surface, 두 face 공급 순서와 screen/print 대조 |
 | `canvaskit-local-face-identity.test.mjs` | 상시 | active | 표시 이름이 같은 두 local face를 고유 PostScript 식별자로 준비하고 실제 replay를 대조 | 공개 NotoSerifKR·NotoSansSymbols2, 합성 Local Font Access 메타데이터 | 수동 | 설치 글꼴에 의존하지 않으며 두 실제 프로그램의 직접 공급과 비교 |

@@ -328,7 +328,7 @@ pub(crate) fn replay_positions_or_compute<'a>(
         })
 }
 
-pub(crate) use glyph_fit::glyph_fit_positions;
+pub(crate) use glyph_fit::{glyph_fit_positions, paired_punctuation_ink_fit};
 
 // 출력 backend와 기존 unit 검사의 공통 진입점은 유지한다.
 pub(crate) fn canvas_cluster_fit(
@@ -5089,6 +5089,78 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn paired_punctuation_ink_stays_inside_substituted_advance() {
+        // 잉크가 전각 상자 한쪽에 있는 대체 glyph(여는 글자는 오른쪽, 닫는 글자는 왼쪽)
+        let (em, advance) = (40.0, 13.0);
+        for (quote, ink_left) in [
+            ("\u{2018}", 34.0),
+            ("\u{201C}", 26.0),
+            ("(", 22.0),
+            ("〔", 27.0),
+            ("\u{2019}", 1.0),
+            ("\u{201D}", 1.0),
+            (")", 2.0),
+            ("〕", 1.0),
+        ] {
+            for letter_spacing in [0.0, -2.0, 4.0] {
+                for ink_width in [5.0, 20.0] {
+                    let style = TextStyle {
+                        font_size: em,
+                        letter_spacing,
+                        ..Default::default()
+                    };
+                    let (scale, dx) = canvas_cluster_fit(
+                        &style,
+                        quote,
+                        advance,
+                        em,
+                        Some((ink_left, ink_width)),
+                        false,
+                    )
+                    .expect(quote);
+                    let left = dx + ink_left * scale;
+                    let right = left + ink_width * scale;
+                    assert!(
+                        left >= -1e-9 && right <= advance + 1e-9,
+                        "{quote} {left} {right}"
+                    );
+                    assert!(
+                        (left - (advance - right)).abs() < 1e-9,
+                        "{quote} off centre"
+                    );
+                    assert_eq!(scale, (advance / ink_width).min(1.0));
+                }
+            }
+        }
+        // 설치 글꼴: 상자 폭이 자연 폭과 같으면 음수 자간이어도 옮기지 않는다.
+        for (letter_spacing, cell) in [(0.0, 13.0), (-4.0, 11.7)] {
+            let style = TextStyle {
+                font_size: em,
+                letter_spacing,
+                ..Default::default()
+            };
+            assert_eq!(
+                paired_punctuation_ink_fit(&style, "(", cell, 13.2, Some((2.0, 9.0))),
+                None
+            );
+        }
+        // 괄호·따옴표가 아닌 글자와 원본 폭 점유 계약은 종전 규칙을 따른다.
+        let style = TextStyle::default();
+        assert_eq!(
+            paired_punctuation_ink_fit(&style, "μ", advance, em, Some((2.0, 9.0))),
+            None
+        );
+        let fixed = TextStyle {
+            fixed_glyph_advances: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            paired_punctuation_ink_fit(&fixed, "(", advance, em, Some((2.0, 9.0))),
+            None
+        );
     }
 
     #[test]
