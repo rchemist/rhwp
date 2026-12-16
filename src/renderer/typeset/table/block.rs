@@ -1,6 +1,9 @@
 //! 블록 표의 통째 배치·분할 준비·이어받기 호출 경로.
 
 use crate::renderer::typeset::{
+    is_para_topbottom_float, is_synthetic_line_seg, para_has_visible_text,
+};
+use crate::renderer::typeset::{
     table, BlockTableContinuationContext, ComposedParagraph, FormattedParagraph, FormattedTable,
     MeasuredTable, Paragraph, ResolvedStyleSet, TypesetEngine, TypesetState,
 };
@@ -146,6 +149,14 @@ impl TypesetEngine {
         composed_all: &[ComposedParagraph],
         suspend_before_drain: bool,
     ) -> Option<BlockTableContinuationContext> {
+        // 저장 배치가 없는 나눔 안 함 표는 남은 자리에 안 들어가면 한/글처럼 다음 쪽(단)으로 간다.
+        let (para_start_height, budget_para_start_height) =
+            if unstored_unsplittable_table_moves(st, para, table, ft) {
+                st.advance_column_or_new_page();
+                (st.current_height, st.current_height)
+            } else {
+                (para_start_height, budget_para_start_height)
+            };
         let input = BlockTableInput {
             para_idx,
             ctrl_idx,
@@ -196,4 +207,30 @@ impl TypesetEngine {
         }
         None
     }
+}
+
+/// 쪽 나눔이 `None` 인 자리차지 표가 지금 쪽의 남은 자리를 넘고, 새 쪽에는 들어가는가.
+/// 한/글이 저장한 줄 배치가 있는 문서는 그 배치가 정본이라 여기서 옮기지 않는다
+/// (편집했거나 저장 줄이 없는 문서만 해당한다). 글이 있는 호스트는 글줄 소유가 달라 제외한다.
+fn unstored_unsplittable_table_moves(
+    st: &TypesetState,
+    para: &Paragraph,
+    table: &crate::model::table::Table,
+    ft: &FormattedTable,
+) -> bool {
+    let unstored = st.profile.session_edited()
+        || para.line_segs.is_empty()
+        || para.line_segs.iter().any(is_synthetic_line_seg);
+    unstored
+        && !st.current_items.is_empty()
+        && !table.common.treat_as_char
+        && is_para_topbottom_float(&table.common)
+        // 쪽 영역 제한을 켠 표는 기존 경로가 표만 넘기고 뒤 글로 남은 자리를 채운다.
+        && !table.common.flow_with_text
+        && table.layout_page_break() == crate::model::table::TablePageBreak::None
+        && !para_has_visible_text(para)
+        && ft.external_flow.is_none()
+        && ft.effective_height <= st.base_available_height()
+        && st.current_height + ft.host_spacing.before + ft.effective_height
+            > st.available_height() + 0.5
 }

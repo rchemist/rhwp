@@ -1592,7 +1592,7 @@ impl DocumentCore {
             .map(|_| self.measured_top_level_row_heights(section_idx, parent_para_idx, control_idx))
             .unwrap_or_default();
 
-        let (needs_reflow, wrap_changed, reflow_para_count, inline_height_changed) = {
+        let (needs_reflow, wrap_changed, reflow_para_count, inline_height_changed, resized_others) = {
             let mut needs_reflow = false;
             let mut width_changed = false;
             let table = self.resolve_table_mut_by_cell_path(section_idx, parent_para_idx, path)?;
@@ -1613,6 +1613,8 @@ impl DocumentCore {
                     })
                 })
             };
+            // 문단 줄 나눔 폭은 칸 하나가 아니라 표 격자에서 푼다 — 폭이 바뀌기 전 값을 기억한다.
+            let widths_before = top_u32("width").map(|_| table.paragraph_frame_owner_widths());
             let cell = table.cells.get_mut(cell_idx).ok_or_else(|| {
                 HwpError::RenderError(format!("셀 인덱스 {} 범위 초과", cell_idx))
             })?;
@@ -1695,6 +1697,19 @@ impl DocumentCore {
             if text_direction_changed || wrap_changed {
                 table.invalidate_layout_page_break();
             }
+            // 같은 열을 한 칸씩 고치면 중간 격자 폭이 옛 값으로 풀린다. 뒤 칸의 편집이 앞 칸의
+            // 폭을 바꾸면 그 앞 칸도 다시 나눠야 글자가 칸을 넘지 않는다.
+            let resized_others: Vec<(usize, usize)> =
+                widths_before.map_or_else(Vec::new, |before| {
+                    table
+                        .paragraph_frame_owner_widths()
+                        .iter()
+                        .zip(before)
+                        .enumerate()
+                        .filter(|&(index, (now, before))| index != cell_idx && *now != before)
+                        .map(|(index, _)| (index, table.cells[index].paragraphs.len()))
+                        .collect()
+                });
             (
                 needs_reflow || wrap_changed,
                 wrap_changed,
@@ -1702,11 +1717,27 @@ impl DocumentCore {
                 height_changed
                     && table.common.treat_as_char
                     && table.common.height != original_height,
+                resized_others,
             )
         };
 
         if inline_height_changed {
             self.invalidate_resized_table_host(section_idx, parent_para_idx, container)?;
+        }
+        if !resized_others.is_empty() {
+            let mut cell_path = path.to_vec();
+            let depth = cell_path.len() - 1;
+            for (other_cell, para_count) in resized_others {
+                for cell_para_idx in 0..para_count {
+                    cell_path[depth] = (control_idx, other_cell, cell_para_idx);
+                    self.reflow_cell_paragraph_by_path(
+                        section_idx,
+                        parent_para_idx,
+                        &cell_path,
+                        cell_para_idx,
+                    );
+                }
+            }
         }
         if needs_reflow || wrap_changed {
             let mut cell_path = path.to_vec();

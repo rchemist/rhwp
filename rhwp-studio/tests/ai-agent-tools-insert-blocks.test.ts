@@ -218,6 +218,30 @@ test('insert_blocks', { skip: !wasmAvailable && 'pkg/ WASM 빌드가 없습니�
     assert.deepEqual(['앞', '뒤', '그 뒤', '다음 호출'].map(before), [0, 2000, 0, 2000]);
   });
 
+  await t.test('새 표: 칸 단위 쪽 나눔·머리 행 반복·쪽 영역 제한·아래 여백, 열 너비는 글 길이로', async () => {
+    const d = await openBlankDocument();
+    await prepareWrite(d.host, call({ position: 'end', blocks: [
+      { type: 'table', header: true, rows: [['대상', '기대 효과'], ['이용자', '회원증 하나로 스무 개 도서관을 이용합니다']] },
+      { type: 'table', rows: [['가', '나']] },
+    ] })).apply();
+    const tables = d.paragraphs().flatMap((row, i) => Array.from({ length: row.controls }, (_, control) => control)
+      .filter((control) => { try { d.doc.getTableDimensions(0, i, control); return true; } catch { return false; } })
+      .map((control) => [i, control]));
+    const look = ([paragraph, control]: number[]) => {
+      const props = JSON.parse(d.doc.getTableProperties(0, paragraph, control));
+      return [props.pageBreak, props.repeatHeader, props.restrictInPage, props.outerBottom];
+    };
+    assert.deepEqual(look(tables[0]), [2, true, true, 1000]);
+    assert.deepEqual(look(tables[1]), [2, false, true, 1000]);
+    const cell = ([paragraph, control]: number[], index: number) =>
+      JSON.parse(d.doc.getCellProperties(0, paragraph, control, index));
+    assert.deepEqual([0, 1, 2, 3].map((index) => cell(tables[0], index).isHeader), [true, true, false, false]);
+    // 긴 글 열이 넓다(6 : 32). 글이 짧은 표는 열이 같다.
+    const [short, long] = [cell(tables[0], 0).width, cell(tables[0], 1).width];
+    assert.ok(Math.abs(long / short - 32 / 6) < 0.01, `${short} ${long}`);
+    assert.ok(Math.abs(cell(tables[1], 0).width - cell(tables[1], 1).width) <= 1);
+  });
+
   await t.test('columnWidths 는 표 너비를 지키며 열 비율을 나눈다 — 넣을 때와 set_cell_size 로', async () => {
     const d = await openBlankDocument();
     await prepareWrite(d.host, call({ position: 'end', blocks: [
