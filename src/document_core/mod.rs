@@ -259,6 +259,8 @@ pub struct DocumentCore {
     pub(crate) render_normalization: RenderNormalizationState,
     /// DPI
     pub(crate) dpi: f64,
+    /// HTML 붙여넣기 중 표·행·칸에서 안쪽 글로 이어지는 CSS 글자색 선언
+    html_inherited_color: String,
     /// 대체 폰트 경로
     pub(crate) fallback_font: String,
     /// 레이아웃 엔진 (자동 번호 카운터 포함)
@@ -671,6 +673,7 @@ impl DocumentCore {
             native_pua_fonts: Default::default(),
             canvas_metrics: None,
             last_canvas_metric_ticket: 0,
+            html_inherited_color: String::new(),
             legacy_font_outlines: Default::default(),
             metafile_fonts: Default::default(),
             font_environment: None,

@@ -993,7 +993,18 @@ impl DocumentCore {
         let run = std::mem::take(run);
         // 글 속 '<' 는 엔티티로 남으므로 '<' 가 있으면 서식 태그가 든 구간이다.
         if !run.contains('<') {
+            let first_new = paragraphs.len();
             self.flush_text_to_paragraphs(paragraphs, &run);
+            if !self.html_inherited_color.is_empty() && paragraphs.len() > first_new {
+                let css = self.html_inherited_color.clone();
+                let char_shape_id = self.css_to_char_shape_id(&css);
+                for para in &mut paragraphs[first_new..] {
+                    para.char_shapes = vec![crate::model::paragraph::CharShapeRef {
+                        start_pos: 0,
+                        char_shape_id,
+                    }];
+                }
+            }
             return;
         }
         let mut para = Paragraph::default();
