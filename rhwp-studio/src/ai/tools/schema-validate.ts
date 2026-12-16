@@ -29,6 +29,7 @@ export type PropertySchema =
   };
 
 export type ItemSchema =
+  | { type: 'number'; minimum?: number; maximum?: number }
   | { type: 'string'; maxLength?: number; enum?: readonly string[] }
   | { type: 'array'; items: { type: 'string'; maxLength?: number }; maxItems?: number }
   | ToolSchema;
@@ -107,7 +108,12 @@ function checkItems(key: string, items: ItemSchema, field: readonly unknown[]): 
   for (let i = 0; i < field.length; i += 1) {
     const item = field[i];
     const at = `${key}[${i}]`;
-    if (items.type === 'string') {
+    if (items.type === 'number') {
+      if (typeof item !== 'number' || !Number.isFinite(item)
+        || (items.minimum !== undefined && item < items.minimum) || (items.maximum !== undefined && item > items.maximum)) {
+        return `${at} 는 ${items.minimum ?? ''}~${items.maximum ?? ''} 사이 수여야 합니다.`;
+      }
+    } else if (items.type === 'string') {
       if (typeof item !== 'string' || (items.maxLength !== undefined && item.length > items.maxLength)) {
         return `${at} 는 ${items.maxLength ?? ''}자 이하 문자열이어야 합니다.`;
       }

@@ -99,7 +99,7 @@ test('insert_blocks', { skip: !wasmAvailable && 'pkg/ WASM 빌드가 없습니�
     };
     assert.deepEqual([0, 1, 2].map(look), [[1600, true, true], [1300, true, true], [1100, true, true]]);
     const body = d.paragraphs().findIndex((row) => row.text === '본문');
-    assert.deepEqual(look(body), [1000, false, false]);
+    assert.deepEqual(look(body), [1000, false, true], '표 뒤 본문은 위를 띄운다');
     const cell = JSON.parse(d.doc.getCellCharPropertiesAt(0, d.paragraphs().findIndex((row, i) => i > 2 && row.controls > 0), 0, 0, 0, 0));
     assert.deepEqual([cell.fontSize, cell.bold], [1000, false], '제목 뒤 표는 제목 모양을 물려받지 않는다');
     d.undo();
@@ -158,7 +158,7 @@ test('insert_blocks', { skip: !wasmAvailable && 'pkg/ WASM 빌드가 없습니�
       assert.deepEqual([char(at(text)).fontSize, char(at(text)).fontFamily], [1100, '함초롬돋움'], text);
       assert.deepEqual([para(at(text)).lineSpacing, para(at(text)).alignment], [180, 'left'], text);
     }
-    assert.equal(char(at('절')).fontSize, 1300, '개요 2 제목은 그대로');
+    assert.equal(char(at('절')).fontSize, 1400, '개요 2 제목은 본문보다 3pt 큰 크기로 따라간다');
     const table = d.paragraphs().findIndex((row, i) => i > 1 && row.controls > 0);
     const cellChar = (cell: number) => JSON.parse(d.doc.getCellCharPropertiesAt(0, table, 0, cell, 0, 0));
     const cellPara = (cell: number) => JSON.parse(d.doc.getCellParaPropertiesAt(0, table, 0, cell, 0));
@@ -175,6 +175,76 @@ test('insert_blocks', { skip: !wasmAvailable && 'pkg/ WASM 빌드가 없습니�
     assert.equal(char(at('본문 문단')).fontSize, 1000);
     assert.throws(() => style({ style: '바탕글' }), refused(/at least one/));
     assert.throws(() => style({ style: '없는 스타일', bold: true }), refused(/No style named/));
+  });
+
+  await t.test('제목은 다음 문단과 함께 두고 본문은 두지 않는다', async () => {
+    const d = await openBlankDocument();
+    await prepareWrite(d.host, call({ position: 'end', blocks: [
+      { type: 'heading', level: 2, text: '절' }, { type: 'paragraph', text: '본문' },
+      { type: 'heading', level: 2, text: '다음 절' }, { type: 'table', rows: [['칸']] },
+    ] })).apply();
+    const keep = (text: string) => JSON.parse(d.doc.getParaPropertiesAt(0, d.paragraphs().findIndex((row) => row.text === text))).keepWithNext;
+    assert.deepEqual(['절', '본문', '다음 절'].map(keep), [true, false, true]);
+  });
+
+  await t.test('제목 크기는 본문보다 크고, 본문 크기를 바꾸면 따라간다', async () => {
+    const d = await openBlankDocument();
+    const blocks = [1, 2, 3, 4].map((level) => ({ type: 'heading', level, text: `제목${level}` }));
+    await prepareWrite(d.host, { id: 's', name: 'set_style_format', input: { style: '바탕글', fontSize: 12 } }).apply();
+    await prepareWrite(d.host, call({ position: 'end', blocks })).apply();
+    const sizes = () => [1, 2, 3, 4].map((level) => JSON.parse(d.doc.getCharPropertiesAt(
+      0, d.paragraphs().findIndex((row) => row.text === `제목${level}`), 0)).fontSize / 100);
+    assert.deepEqual(sizes(), [18, 15, 13, 13]);
+    await prepareWrite(d.host, { id: 's', name: 'set_style_format', input: { style: '바탕글', fontSize: 14 } }).apply();
+    assert.deepEqual(sizes(), [20, 17, 15, 15]);
+  });
+
+  await t.test('달라 보여도 본문보다 크지 않은 제목 스타일은 크기만 키운다', async () => {
+    const d = await openBlankDocument();
+    d.doc.updateStyleShapes(2, JSON.stringify({ textColor: '#0000ff' }), '');
+    await prepareWrite(d.host, call({ position: 'end', blocks: [{ type: 'heading', level: 1, text: '장' }] })).apply();
+    const char = JSON.parse(d.doc.getCharPropertiesAt(0, 0, 0));
+    assert.deepEqual([char.fontSize, char.bold, char.textColor], [1600, false, '#0000ff']);
+  });
+
+  await t.test('표 바로 뒤의 문단은 위를 띄운다(같은 호출이든 다음 호출이든)', async () => {
+    const d = await openBlankDocument();
+    await prepareWrite(d.host, call({ position: 'end', blocks: [
+      { type: 'paragraph', text: '앞' }, { type: 'table', rows: [['가']] }, { type: 'paragraph', text: '뒤' },
+      { type: 'paragraph', text: '그 뒤' }, { type: 'table', rows: [['나']] },
+    ] })).apply();
+    await prepareWrite(d.host, call({ position: 'end', blocks: [{ type: 'paragraph', text: '다음 호출' }] })).apply();
+    const before = (text: string) => JSON.parse(d.doc.getParaPropertiesAt(0, d.paragraphs().findIndex((row) => row.text === text))).spacingBeforeRaw;
+    assert.deepEqual(['앞', '뒤', '그 뒤', '다음 호출'].map(before), [0, 2000, 0, 2000]);
+  });
+
+  await t.test('columnWidths 는 표 너비를 지키며 열 비율을 나눈다 — 넣을 때와 set_cell_size 로', async () => {
+    const d = await openBlankDocument();
+    await prepareWrite(d.host, call({ position: 'end', blocks: [
+      { type: 'table', rows: [['a', 'b', 'c'], ['d', 'e', 'f']], columnWidths: [1, 3, 1] },
+      { type: 'table', rows: [['g', 'h']] },
+    ] })).apply();
+    const tables = d.paragraphs().flatMap((row, i) => Array.from({ length: row.controls }, (_, control) => control)
+      .filter((control) => { try { d.doc.getTableDimensions(0, i, control); return true; } catch { return false; } })
+      .map((control) => [i, control]));
+    const widths = ([paragraph, control]: number[], count: number) => Array.from({ length: count }, (_, cell) =>
+      JSON.parse(d.doc.getCellProperties(0, paragraph, control, cell)).width as number);
+    const first = widths(tables[0], 6);
+    const total = first[0] + first[1] + first[2];
+    assert.ok(Math.abs(first[1] - total * 0.6) <= 1 && Math.abs(first[0] - total * 0.2) <= 1);
+    assert.deepEqual(first.slice(3), first.slice(0, 3));
+
+    const size = (input: unknown) => prepareWrite(d.host, { id: 'c', name: 'set_cell_size', input });
+    const second = widths(tables[1], 2);
+    await size({ table: 2, columnWidths: [1, 4] }).apply();
+    const next = widths(tables[1], 2);
+    assert.equal(next[0] + next[1], second[0] + second[1]);
+    assert.ok(Math.abs(next[1] - next[0] * 4) <= 4);
+    await size({ table: 1, column: 3, columnWidthMm: 50 }).apply();
+    assert.deepEqual([widths(tables[0], 6)[2], widths(tables[0], 6)[5]], [14173, 14173]);
+    assert.throws(() => size({ table: 3, columnWidths: [1] }), refused(/no table 3/));
+    assert.throws(() => size({ table: 2, columnWidths: [1] }), refused(/has 2/));
+    assert.throws(() => size({ columnWidths: [1, 1] }), refused(/find or with table/));
   });
 
   await t.test('autoNumber true 는 개요 번호를 둔다(번호 끈 제목 뒤에서도)', async () => {
