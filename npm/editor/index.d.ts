@@ -323,6 +323,8 @@ export interface RhwpAgentToolDefV1 {
 export interface RhwpAgentToolCallOptionsV1 {
   /** 기본 `'apply'`. `'propose'` 는 제안만 만들고 문서를 바꾸지 않습니다 */
   mode?: 'apply' | 'propose';
+  /** write·command 도구: 열린 문서의 documentEpoch 가 다르면(다시 열었거나 바꾼 경우) `STALE` */
+  expectedDocumentEpoch?: number;
   /** write·command 도구: 문서의 changeSeq 가 다르면 `STALE` 로 거절합니다 */
   expectedChangeSeq?: number;
   /** `<document_content id=…>` 경계 id. 없으면 studio 가 만듭니다 */
@@ -350,6 +352,8 @@ export interface RhwpAgentToolResultV1 {
   /** write 도구와 `run_command` */
   proposal?: RhwpAgentToolProposalV1;
   applied: boolean;
+  /** 열린 문서의 세대. 문서를 열 때마다 바뀌고 changeSeq 는 0 부터 다시 셉니다. 문서가 없으면 0 */
+  documentEpoch: number;
   changeSeqBefore: number;
   changeSeqAfter: number;
 }

@@ -48,12 +48,16 @@ export function validateAgentToolCall(name, input, options) {
   const code = 'INVALID_COMMAND';
   if (typeof name !== 'string' || name.length === 0) throw contractError(code, 'name must be a non-empty string');
   const checked = options === undefined ? {} : record(options, 'options', code);
-  const unknown = Object.keys(checked).find((key) => !['mode', 'expectedChangeSeq', 'boundaryId'].includes(key));
+  const unknown = Object.keys(checked).find((key) => !['mode', 'expectedDocumentEpoch', 'expectedChangeSeq', 'boundaryId'].includes(key));
   if (unknown !== undefined) throw contractError(code, `options contains unknown field: ${unknown}`);
   const out = {};
   if (checked.mode !== undefined) {
     if (checked.mode !== 'apply' && checked.mode !== 'propose') throw contractError(code, 'options.mode must be apply or propose');
     out.mode = checked.mode;
+  }
+  if (checked.expectedDocumentEpoch !== undefined) {
+    safeInteger(checked.expectedDocumentEpoch, 'options.expectedDocumentEpoch', 0, code);
+    out.expectedDocumentEpoch = checked.expectedDocumentEpoch;
   }
   if (checked.expectedChangeSeq !== undefined) {
     safeInteger(checked.expectedChangeSeq, 'options.expectedChangeSeq', 0, code);
@@ -90,6 +94,7 @@ export function validateAgentToolResult(value) {
   boolean(result.isError, 'agent tool result isError', code);
   boolean(result.applied, 'agent tool result applied', code);
   string(result.content, 'agent tool result content', code);
+  safeInteger(result.documentEpoch, 'agent tool result documentEpoch', 0, code);
   safeInteger(result.changeSeqBefore, 'agent tool result changeSeqBefore', 0, code);
   safeInteger(result.changeSeqAfter, 'agent tool result changeSeqAfter', 0, code);
   if (result.code !== undefined && !AGENT_TOOL_CODES.includes(result.code)) {

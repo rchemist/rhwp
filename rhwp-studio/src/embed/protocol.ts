@@ -31,7 +31,7 @@ export const EMBED_CAPABILITIES = [
   // page-nav-v1: 쪽 이동 요청과 보이는 쪽 변경 알림(맥 작업대 쪽 목록용).
   'page-nav-v1',
   // agent-tools-v1: 내장 AI 도구(읽기·쓰기·명령)를 호스트가 목록으로 받아 실행한다(MCP 서버용).
-  // AI 없는 빌드(RHWP_WITHOUT_AI=1)는 처리기가 없어 알리지 않는다.
+  // RHWP_WITHOUT_AGENT_TOOLS=1 빌드는 처리기가 없어 알리지 않는다(AI 도우미 포함 여부와 무관).
   'agent-tools-v1',
   PASSWORD_SAVE_CAPABILITY,
 ] as const;

@@ -45,6 +45,8 @@ export type AgentToolsHost = ToolHost & CommandHost & Pick<WriteHost, 'read' | '
 export interface AgentToolsDeps {
   host: AgentToolsHost;
   hasDocument(): boolean;
+  /** 열린 문서의 세대 — 문서를 열 때마다 바뀐다. */
+  documentEpoch(): number;
   changeSeq(): number;
   /** 적용이 끝난 직후 부른다 — 콘텐츠 변경 이벤트의 사유를 `agent-edit` 로 만든다. */
   markAgentEdit(): void;
@@ -97,6 +99,7 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
       content,
       isError: !ok,
       applied: false,
+      documentEpoch: deps.hasDocument() ? deps.documentEpoch() : 0,
       changeSeqBefore: before,
       changeSeqAfter: deps.hasDocument() ? deps.changeSeq() : 0,
       ...extra,
@@ -108,6 +111,12 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
     if (!checked.ok) return result(false, `Invalid input: ${checked.error}`, { code: 'INVALID_INPUT' });
     if (!deps.hasDocument()) return result(false, NO_DOCUMENT_MESSAGE, { code: 'NO_DOCUMENT' });
     // 확인과 적용 사이에 await 가 없어야 한다 — 그 사이 사람 편집이 끼어들지 않는다.
+    // changeSeq 는 문서를 열 때마다 0 부터라, 다시 연 문서는 세대로 가려낸다.
+    const epoch = deps.documentEpoch();
+    if (tool.kind !== 'read' && options.expectedDocumentEpoch !== undefined && options.expectedDocumentEpoch !== epoch) {
+      return result(false, `A different document is loaded now (documentEpoch ${epoch}, expected `
+        + `${options.expectedDocumentEpoch}). Read it again before changing it.`, { code: 'STALE' });
+    }
     if (tool.kind !== 'read' && options.expectedChangeSeq !== undefined && options.expectedChangeSeq !== before) {
       return result(false, `The document changed (changeSeq ${before}, expected ${options.expectedChangeSeq}). `
         + 'Read it again before changing it.', { code: 'STALE' });

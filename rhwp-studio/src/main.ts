@@ -2564,19 +2564,30 @@ const hostPasswordSave = new HostPasswordSave({
 });
 
 /**
- * embed `agent-tools-v1` — 내장 AI 도구를 호스트가 실행한다. 도구 코드는 처음 부를 때 불러온다.
- * `__RHWP_AI__` 가 false 인 빌드에서는 처리기와 청크가 함께 사라진다.
+ * embed `agent-tools-v1` — 편집 도구를 호스트가 실행한다. 도구 코드는 처음 부를 때 불러온다.
+ * AI 도우미(`__RHWP_AI__`)와 무관하다. `__RHWP_AGENT_TOOLS__` 가 false 인 빌드에서는 처리기와
+ * 청크가 함께 사라진다 — 동적 import 가 이 상수 분기 안에 있어야 한다.
  */
-let agentToolsLoading: Promise<import('@/embed/agent-tools').AgentTools> | null = null;
-const loadAgentTools = () => {
-  agentToolsLoading ??= import('@/embed/agent-tools').then(({ createAgentTools }) => createAgentTools({
-    host: plugins.createHost('agent-tools'),
-    hasDocument: () => wasm.hasLoadedDocument() && documentAgent !== null,
-    changeSeq: () => documentAgent?.getDocumentRevision().changeSeq ?? 0,
-    markAgentEdit: () => eventBus.emit(AGENT_EDIT_APPLIED_EVENT),
-  }));
-  return agentToolsLoading;
-};
+function createAgentToolHandlers() {
+  let loading: Promise<import('@/embed/agent-tools').AgentTools> | null = null;
+  const load = async () => {
+    await initPromise;
+    loading ??= import('@/embed/agent-tools').then(({ createAgentTools }) => createAgentTools({
+      host: plugins.createHost('agent-tools'),
+      hasDocument: () => wasm.hasLoadedDocument() && documentAgent !== null,
+      documentEpoch: () => documentAgent?.getDocumentRevision().documentEpoch ?? 0,
+      changeSeq: () => documentAgent?.getDocumentRevision().changeSeq ?? 0,
+      markAgentEdit: () => eventBus.emit(AGENT_EDIT_APPLIED_EVENT),
+    }));
+    return loading;
+  };
+  return {
+    async list() { return (await load()).list(); },
+    async call(name: string, input: unknown, options: import('../../npm/editor/index.js').RhwpAgentToolCallOptionsV1) {
+      return (await load()).call(name, input, options);
+    },
+  };
+}
 
 installEmbedRuntime({
   hostWindow: window,
@@ -2607,18 +2618,7 @@ installEmbedRuntime({
     ? { subscribePageChanged: embedSubscribePageChanged }
     : {}),
   handlers: {
-    ...(__RHWP_AI__ ? {
-      agentTools: {
-        async list() {
-          await initPromise;
-          return (await loadAgentTools()).list();
-        },
-        async call(name, input, options) {
-          await initPromise;
-          return (await loadAgentTools()).call(name, input, options);
-        },
-      },
-    } : {}),
+    ...(__RHWP_AGENT_TOOLS__ ? { agentTools: createAgentToolHandlers() } : {}),
     async ready() {
       await initPromise;
       return true;

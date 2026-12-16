@@ -25,6 +25,12 @@ const withHwpctrl = process.env.RHWP_WITHOUT_HWPCTRL !== '1';
  * AI 청크와 제공자 SDK 가 산출물에 남지 않는다.
  */
 const withAi = process.env.RHWP_WITHOUT_AI !== '1';
+/**
+ * embed `agent-tools-v1`(호스트가 편집 도구를 실행하는 통로) 포함 여부. AI 도우미와 따로다 —
+ * 도구는 모델 API 를 부르지 않으므로 `RHWP_WITHOUT_AI=1` 에서도 남고, `RHWP_WITHOUT_AGENT_TOOLS=1`
+ * 이면 처리기와 도구 청크가 tree-shake 된다.
+ */
+const withAgentTools = process.env.RHWP_WITHOUT_AGENT_TOOLS !== '1';
 const desktopPublicDir = process.env.RHWP_DESKTOP_PUBLIC_DIR;
 
 export default defineConfig({
@@ -38,6 +44,7 @@ export default defineConfig({
     ),
     __RHWP_HWPCTRL__: JSON.stringify(withHwpctrl),
     __RHWP_AI__: JSON.stringify(withAi),
+    __RHWP_AGENT_TOOLS__: JSON.stringify(withAgentTools),
   },
   resolve: {
     alias: {

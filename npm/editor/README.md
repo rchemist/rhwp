@@ -117,12 +117,15 @@ const result = await studio.agentTools.call('search_text', { query: '과업기�
 await studio.agentTools.call('insert_blocks', {
   position: 'end',
   blocks: [{ type: 'heading', level: 1, text: '개요' }, { type: 'paragraph', text: '본문' }],
-}, { expectedChangeSeq: result.changeSeqAfter });
+}, { expectedDocumentEpoch: result.documentEpoch, expectedChangeSeq: result.changeSeqAfter });
 ```
 
 studio 내장 AI 도우미와 같은 도구입니다(`create_document`·`insert_picture` 제외). 기본 `mode: 'apply'` 는
 바로 적용하고 쓰기 한 번이 undo 한 단계이며, `'propose'` 는 문서를 바꾸지 않습니다. 도구 실패는 던지지 않고
-`ok: false` 와 `code` 로 옵니다. AI 없이 빌드한 studio(`RHWP_WITHOUT_AI=1`)는 지원하지 않습니다.
+`ok: false` 와 `code` 로 옵니다. 결과의 `documentEpoch`·`changeSeqAfter` 를 다음 쓰기의
+`expectedDocumentEpoch`·`expectedChangeSeq` 로 넘기면 그사이 문서가 바뀌거나 다시 열렸을 때 `STALE` 로
+거절합니다(`changeSeq` 는 문서를 열 때마다 0부터 셉니다). AI 도우미 없이 빌드한 studio
+(`RHWP_WITHOUT_AI=1`)에서도 쓸 수 있고, `RHWP_WITHOUT_AGENT_TOOLS=1` 로 빌드하면 지원하지 않습니다.
 
 ## PDF 가져오기 (0.9.2)
 

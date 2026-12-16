@@ -13,6 +13,7 @@ async function open() {
   const d = await openBlankDocument();
   d.doc.insertText(0, 0, 0, '사업명은 홈페이지 구축이다');
   let changeSeq = 0;
+  let documentEpoch = 1;
   let loaded = true;
   const listeners = new Map<string, Array<(payload?: unknown) => void>>();
   const bus = {
@@ -43,10 +44,15 @@ async function open() {
   const tools = createAgentTools({
     host,
     hasDocument: () => loaded,
+    documentEpoch: () => documentEpoch,
     changeSeq: () => changeSeq,
     markAgentEdit: () => emit(AGENT_EDIT_APPLIED_EVENT),
   });
-  return { d, tools, events, unload: () => { loaded = false; } };
+  return {
+    d, tools, events,
+    unload: () => { loaded = false; },
+    reload: () => { documentEpoch += 1; changeSeq = 0; },
+  };
 }
 
 const REPLACE = { find: '홈페이지', replace: '누리집' };
@@ -118,6 +124,20 @@ test('agent-tools-v1', { skip }, async (t) => {
     assert.equal(d.transactions(), 0);
     unload();
     assert.equal(await code('get_outline', {}), 'NO_DOCUMENT');
+  });
+
+  await t.test('다시 연 문서는 changeSeq 가 같아도 documentEpoch 로 거절한다', async () => {
+    const { d, tools, reload } = await open();
+    const read = await tools.call('get_document_info', {});
+    assert.deepEqual([read.documentEpoch, read.changeSeqAfter], [1, 0]);
+    reload();
+    const stale = { expectedDocumentEpoch: read.documentEpoch, expectedChangeSeq: read.changeSeqAfter };
+    const refused = await tools.call('replace_text', REPLACE, stale);
+    assert.deepEqual([refused.code, refused.documentEpoch, refused.applied], ['STALE', 2, false]);
+    assert.equal((await tools.call('select_text', { find: '홈페이지' }, stale)).code, 'STALE');
+    assert.equal((await tools.call('search_text', { query: '홈페이지' }, stale)).ok, true, '읽기는 막지 않는다');
+    assert.equal(d.transactions(), 0);
+    assert.equal((await tools.call('replace_text', REPLACE, { expectedDocumentEpoch: 2, expectedChangeSeq: 0 })).applied, true);
   });
 
   await t.test('RPC 라우터는 호출 인자를 검사해 처리기에 넘긴다', async () => {

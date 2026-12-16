@@ -6,3 +6,5 @@ declare const __RHWP_DISABLE_EXTERNAL_WEBFONTS__: boolean;
 declare const __RHWP_HWPCTRL__: boolean;
 /** AI 도우미 플러그인을 이 빌드에 포함하는가 (`RHWP_WITHOUT_AI=1` 이면 false). */
 declare const __RHWP_AI__: boolean;
+/** embed `agent-tools-v1` 을 이 빌드에 포함하는가 (`RHWP_WITHOUT_AGENT_TOOLS=1` 이면 false). */
+declare const __RHWP_AGENT_TOOLS__: boolean;

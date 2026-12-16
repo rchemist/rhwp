@@ -66,7 +66,7 @@ export interface EmbedRpcHandlers {
   getHmlSaveState(): Promise<HmlSaveState>;
   exportHwpVerify(): Promise<unknown>;
   notifySaved(fileName?: string): Promise<EmbedNotifySavedResult>;
-  /** 내장 AI 도구(`agent-tools-v1`). AI 없는 빌드에는 없다. */
+  /** 편집 도구(`agent-tools-v1`). `RHWP_WITHOUT_AGENT_TOOLS=1` 빌드에는 없다. */
   agentTools?: {
     list(): Promise<unknown>;
     call(name: string, input: unknown, options: RhwpAgentToolCallOptionsV1): Promise<unknown>;
