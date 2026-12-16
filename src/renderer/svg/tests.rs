@@ -1451,3 +1451,47 @@ fn char_overlap_with_border_keeps_charsz_reduction() {
         "border_type=4 는 사각 테두리를 그린다: {output}"
     );
 }
+
+/// 좁은 칸의 괄호·따옴표는 대체 글꼴이 전각이어도 칸 안에 놓인다. 문서 글꼴은 그대로
+/// 첫 후보이고, 일반 CJK 폴백보다 앞에 비례폭 글꼴이 온다.
+#[test]
+fn narrow_paired_punctuation_is_bounded_by_its_cell() {
+    let style = TextStyle {
+        font_family: "HCRBatang".to_string(),
+        font_size: 20.0,
+        ..Default::default()
+    };
+    let mut renderer = SvgRenderer::new();
+    renderer.begin_page(800.0, 600.0);
+    renderer.draw_text("(‘“）가", 10.0, 50.0, &style);
+    let output = renderer.output();
+    let element = |glyph: &str| {
+        output
+            .lines()
+            .find(|line| line.starts_with("<text") && line.ends_with(&format!(">{glyph}</text>")))
+            .unwrap_or_else(|| panic!("{glyph}: {output}"))
+    };
+
+    for glyph in ["(", "‘", "“"] {
+        let line = element(glyph);
+        assert!(line.contains("textLength="), "{line}");
+        let at = |name: &str| line.find(&format!("&apos;{name}&apos;")).expect(name);
+        assert!(at("HCRBatang") < at("Times New Roman"), "{line}");
+        assert!(at("Times New Roman") < at("Batang"), "{line}");
+        assert!(at("Apple SD Gothic Neo") < at("AppleMyungjo"), "{line}");
+    }
+    // 전각 원본 칸(`）`)과 음절은 종전 그대로다.
+    for glyph in ["）", "가"] {
+        let line = element(glyph);
+        assert!(!line.contains("Times New Roman"), "{line}");
+    }
+}
+
+#[test]
+fn narrow_punctuation_chain_keeps_the_document_face_first() {
+    let chain = super::super::svg_narrow_punctuation_font_family_chain("함초롬바탕", false);
+    assert!(
+        chain.starts_with("'함초롬바탕','HCR Batang','Times New Roman','Apple SD Gothic Neo',"),
+        "{chain}"
+    );
+}

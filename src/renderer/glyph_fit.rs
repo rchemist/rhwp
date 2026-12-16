@@ -161,7 +161,7 @@ pub(crate) fn hft_quote_ink_offset(
 }
 
 /// 쌍을 이루는 괄호·따옴표. 전각 글꼴은 이 글자들의 잉크를 상자 한쪽에만 둔다.
-fn is_paired_punctuation(ch: char) -> bool {
+pub(crate) fn is_paired_punctuation(ch: char) -> bool {
     matches!(
         ch,
         '(' | ')'
@@ -182,6 +182,33 @@ fn is_paired_punctuation(ch: char) -> bool {
             | '\u{FF5B}'
             | '\u{FF5D}'
     )
+}
+
+/// SVG에서 좁은 원본 칸에 놓아야 하는 괄호·따옴표면 그 `textLength` 칸 폭을 돌려준다.
+///
+/// 칸이 em의 3/4 미만이면 원 글꼴은 비례폭 glyph를 가진다. 음수 자간은 canvas 규칙처럼
+/// 빼고 재어, 설치 글꼴의 윤곽은 누르지 않는다.
+pub(crate) fn narrow_punctuation_svg_cell(
+    style: &TextStyle,
+    cluster: &str,
+    layout_cluster_advance: f64,
+    em: f64,
+) -> Option<f64> {
+    let mut characters = cluster.chars();
+    let character = characters.next()?;
+    if characters.next().is_some()
+        || !is_paired_punctuation(character)
+        || style.fixed_glyph_advances
+    {
+        return None;
+    }
+    let cell = style.glyph_fit_advance(layout_cluster_advance)? * style.script_advance_scale();
+    let natural = if style.letter_spacing < 0.0 && style.font_size > 0.0 {
+        cell / (1.0 + style.letter_spacing / style.font_size).max(0.5)
+    } else {
+        cell
+    };
+    (natural.is_finite() && natural > 0.0 && natural < em * 0.75).then_some(natural)
 }
 
 /// 대체 글꼴의 괄호·따옴표를 원본의 좁은 칸에 놓는 `(가로 배율, x 이동)`.
