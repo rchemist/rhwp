@@ -210,6 +210,38 @@ export class HwpDocument {
         }
     }
     /**
+     * 경로가 가리키는 표의 셀·zone `borderFillId`를 직접 대입한다 (`applyCellBorderFillIds`의 경로판).
+     *
+     * `cell_path_json` 형식과 중첩 예시는 `getTableDimensionsByPath` 설명을 본다.
+     * @param {number} section_idx
+     * @param {number} parent_para_idx
+     * @param {string} cell_path_json
+     * @param {string} json
+     * @returns {string}
+     */
+    applyCellBorderFillIdsByPath(section_idx, parent_para_idx, cell_path_json, json) {
+        let deferred4_0;
+        let deferred4_1;
+        try {
+            const ptr0 = passStringToWasm0(cell_path_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            const ret = wasm.hwpdocument_applyCellBorderFillIdsByPath(this.__wbg_ptr, section_idx, parent_para_idx, ptr0, len0, ptr1, len1);
+            var ptr3 = ret[0];
+            var len3 = ret[1];
+            if (ret[3]) {
+                ptr3 = 0; len3 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred4_0 = ptr3;
+            deferred4_1 = len3;
+            return getStringFromWasm0(ptr3, len3);
+        } finally {
+            wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+        }
+    }
+    /**
      * 스타일을 적용한다 (셀 내 문단).
      * @param {number} sec_idx
      * @param {number} parent_para_idx
@@ -1081,6 +1113,15 @@ export class HwpDocument {
     }
     clearNativePuaFonts() {
         wasm.hwpdocument_clearNativePuaFonts(this.__wbg_ptr);
+    }
+    /**
+     * 미리보기 그림 지우기 — 개인정보 가림 사본을 내보내기 전에 부른다.
+     *
+     * 예전 판 첫 쪽을 그린 썸네일에 고치기 전 번호가 보일 수 있어,
+     * 직렬화기가 본문 글자 미리보기를 다시 만드는 것과 별개로 그림은 비운다.
+     */
+    clearPreviewImage() {
+        wasm.hwpdocument_clearPreviewImage(this.__wbg_ptr);
     }
     /**
      * 페이지별 host FontFace 공급의 수명이 끝나면 그 주 프로그램 증거를 폐기한다.
@@ -2390,6 +2431,36 @@ export class HwpDocument {
         }
     }
     /**
+     * 경로가 가리키는 표에서 열을 삭제한다 (`deleteTableColumn`의 경로판).
+     *
+     * `cell_path_json` 형식과 중첩 예시는 `getTableDimensionsByPath` 설명을 본다.
+     * @param {number} section_idx
+     * @param {number} parent_para_idx
+     * @param {string} cell_path_json
+     * @param {number} col_idx
+     * @returns {string}
+     */
+    deleteTableColumnByPath(section_idx, parent_para_idx, cell_path_json, col_idx) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(cell_path_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.hwpdocument_deleteTableColumnByPath(this.__wbg_ptr, section_idx, parent_para_idx, ptr0, len0, col_idx);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
      * 표 컨트롤을 문단에서 삭제한다.
      *
      * 반환: JSON `{"ok":true}`
@@ -2442,6 +2513,36 @@ export class HwpDocument {
             return getStringFromWasm0(ptr1, len1);
         } finally {
             wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * 경로가 가리키는 표에서 행을 삭제한다 (`deleteTableRow`의 경로판).
+     *
+     * `cell_path_json` 형식과 중첩 예시는 `getTableDimensionsByPath` 설명을 본다.
+     * @param {number} section_idx
+     * @param {number} parent_para_idx
+     * @param {string} cell_path_json
+     * @param {number} row_idx
+     * @returns {string}
+     */
+    deleteTableRowByPath(section_idx, parent_para_idx, cell_path_json, row_idx) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(cell_path_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.hwpdocument_deleteTableRowByPath(this.__wbg_ptr, section_idx, parent_para_idx, ptr0, len0, row_idx);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
         }
     }
     /**
@@ -2856,7 +2957,8 @@ export class HwpDocument {
      * `evaluateTableFormula` 의 options object 변형 (#1413).
      *
      * options JSON 키: `{ sectionIdx, parentParaIdx, controlIdx, targetRow, targetCol,
-     * formula: string, writeResult? }`. positional 과 동일 동작.
+     * formula: string, writeResult? }`. `writeResult`를 생략하면 읽기 전용이다.
+     * 필수 주소는 0 이상의 u32 정수이며, 누락되거나 잘못된 옵션은 계산 전에 거절한다.
      * @param {string} options_json
      * @returns {string}
      */
@@ -3746,6 +3848,36 @@ export class HwpDocument {
             return getStringFromWasm0(ptr1, len1);
         } finally {
             wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * 경로가 가리키는 표의 셀 고유 속성(cellzone 제외)을 조회한다 (`getCellOwnProperties`의 경로판).
+     *
+     * `cell_path_json` 형식과 중첩 예시는 `getTableDimensionsByPath` 설명을 본다.
+     * @param {number} section_idx
+     * @param {number} parent_para_idx
+     * @param {string} cell_path_json
+     * @param {number} cell_idx
+     * @returns {string}
+     */
+    getCellOwnPropertiesByPath(section_idx, parent_para_idx, cell_path_json, cell_idx) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(cell_path_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.hwpdocument_getCellOwnPropertiesByPath(this.__wbg_ptr, section_idx, parent_para_idx, ptr0, len0, cell_idx);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
         }
     }
     /**
@@ -7960,6 +8092,35 @@ export class HwpDocument {
         }
     }
     /**
+     * 경로가 가리키는 표의 속성을 조회한다 (`getTableProperties`의 경로판).
+     *
+     * `cell_path_json` 형식과 중첩 예시는 `getTableDimensionsByPath` 설명을 본다.
+     * @param {number} section_idx
+     * @param {number} parent_para_idx
+     * @param {string} cell_path_json
+     * @returns {string}
+     */
+    getTablePropertiesByPath(section_idx, parent_para_idx, cell_path_json) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(cell_path_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.hwpdocument_getTablePropertiesByPath(this.__wbg_ptr, section_idx, parent_para_idx, ptr0, len0);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
      * @param {number} section_idx
      * @param {number} parent_para_idx
      * @param {string} path_json
@@ -9557,6 +9718,37 @@ export class HwpDocument {
         }
     }
     /**
+     * 경로가 가리키는 표에 열을 삽입한다 (`insertTableColumn`의 경로판).
+     *
+     * `cell_path_json` 형식과 중첩 예시는 `getTableDimensionsByPath` 설명을 본다.
+     * @param {number} section_idx
+     * @param {number} parent_para_idx
+     * @param {string} cell_path_json
+     * @param {number} col_idx
+     * @param {boolean} right
+     * @returns {string}
+     */
+    insertTableColumnByPath(section_idx, parent_para_idx, cell_path_json, col_idx, right) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(cell_path_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.hwpdocument_insertTableColumnByPath(this.__wbg_ptr, section_idx, parent_para_idx, ptr0, len0, col_idx, right);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
      * 표에 행을 삽입한다.
      *
      * 반환값: JSON `{"ok":true,"rowCount":<N>,"colCount":<M>}`
@@ -9583,6 +9775,37 @@ export class HwpDocument {
             return getStringFromWasm0(ptr1, len1);
         } finally {
             wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * 경로가 가리키는 표에 행을 삽입한다 (`insertTableRow`의 경로판).
+     *
+     * `cell_path_json` 형식과 중첩 예시는 `getTableDimensionsByPath` 설명을 본다.
+     * @param {number} section_idx
+     * @param {number} parent_para_idx
+     * @param {string} cell_path_json
+     * @param {number} row_idx
+     * @param {boolean} below
+     * @returns {string}
+     */
+    insertTableRowByPath(section_idx, parent_para_idx, cell_path_json, row_idx, below) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(cell_path_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.hwpdocument_insertTableRowByPath(this.__wbg_ptr, section_idx, parent_para_idx, ptr0, len0, row_idx, below);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
         }
     }
     /**
@@ -10127,6 +10350,39 @@ export class HwpDocument {
             return getStringFromWasm0(ptr1, len1);
         } finally {
             wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * 경로가 가리키는 표의 셀을 병합한다 (`mergeTableCells`의 경로판).
+     *
+     * `cell_path_json` 형식과 중첩 예시는 `getTableDimensionsByPath` 설명을 본다.
+     * @param {number} section_idx
+     * @param {number} parent_para_idx
+     * @param {string} cell_path_json
+     * @param {number} start_row
+     * @param {number} start_col
+     * @param {number} end_row
+     * @param {number} end_col
+     * @returns {string}
+     */
+    mergeTableCellsByPath(section_idx, parent_para_idx, cell_path_json, start_row, start_col, end_row, end_col) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(cell_path_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.hwpdocument_mergeTableCellsByPath(this.__wbg_ptr, section_idx, parent_para_idx, ptr0, len0, start_row, start_col, end_row, end_col);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
         }
     }
     /**
@@ -12633,6 +12889,39 @@ export class HwpDocument {
         }
     }
     /**
+     * 경로가 가리키는 표의 셀 속성을 수정한다 (`setCellProperties`의 경로판).
+     *
+     * `cell_path_json` 형식과 중첩 예시는 `getTableDimensionsByPath` 설명을 본다.
+     * @param {number} section_idx
+     * @param {number} parent_para_idx
+     * @param {string} cell_path_json
+     * @param {number} cell_idx
+     * @param {string} json
+     * @returns {string}
+     */
+    setCellPropertiesByPath(section_idx, parent_para_idx, cell_path_json, cell_idx, json) {
+        let deferred4_0;
+        let deferred4_1;
+        try {
+            const ptr0 = passStringToWasm0(cell_path_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            const ret = wasm.hwpdocument_setCellPropertiesByPath(this.__wbg_ptr, section_idx, parent_para_idx, ptr0, len0, cell_idx, ptr1, len1);
+            var ptr3 = ret[0];
+            var len3 = ret[1];
+            if (ret[3]) {
+                ptr3 = 0; len3 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred4_0 = ptr3;
+            deferred4_1 = len3;
+            return getStringFromWasm0(ptr3, len3);
+        } finally {
+            wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+        }
+    }
+    /**
      * [Task #1138] 표 셀 내 Shape 속성 변경 (by_path).
      * @param {number} section_idx
      * @param {number} parent_para_idx
@@ -12696,6 +12985,42 @@ export class HwpDocument {
             return getStringFromWasm0(ptr2, len2);
         } finally {
             wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
+     * 경로가 가리키는 표에 cellzone 테두리·배경을 적용한다 (`setCellZoneProperties`의 경로판).
+     *
+     * `cell_path_json` 형식과 중첩 예시는 `getTableDimensionsByPath` 설명을 본다.
+     * @param {number} section_idx
+     * @param {number} parent_para_idx
+     * @param {string} cell_path_json
+     * @param {number} start_row
+     * @param {number} start_col
+     * @param {number} end_row
+     * @param {number} end_col
+     * @param {string} json
+     * @returns {string}
+     */
+    setCellZonePropertiesByPath(section_idx, parent_para_idx, cell_path_json, start_row, start_col, end_row, end_col, json) {
+        let deferred4_0;
+        let deferred4_1;
+        try {
+            const ptr0 = passStringToWasm0(cell_path_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            const ret = wasm.hwpdocument_setCellZonePropertiesByPath(this.__wbg_ptr, section_idx, parent_para_idx, ptr0, len0, start_row, start_col, end_row, end_col, ptr1, len1);
+            var ptr3 = ret[0];
+            var len3 = ret[1];
+            if (ret[3]) {
+                ptr3 = 0; len3 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred4_0 = ptr3;
+            deferred4_1 = len3;
+            return getStringFromWasm0(ptr3, len3);
+        } finally {
+            wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
         }
     }
     /**
@@ -13397,6 +13722,7 @@ export class HwpDocument {
      *
      * options JSON 키: `{ sec, tablePara, tableCi, cellIdx, cellPara, formCi, value: object }`.
      * positional 과 동일 동작.
+     * 여섯 주소는 모두 필수 u32 정수이며, value는 JSON 객체여야 한다.
      * @param {string} options_json
      * @returns {string}
      */
@@ -13904,6 +14230,12 @@ export class HwpDocument {
     /**
      * @param {boolean} enabled
      */
+    setPrintPngFullColor(enabled) {
+        wasm.hwpdocument_setPrintPngFullColor(this.__wbg_ptr, enabled);
+    }
+    /**
+     * @param {boolean} enabled
+     */
     setPrintPngRgb555(enabled) {
         wasm.hwpdocument_setPrintPngRgb555(this.__wbg_ptr, enabled);
     }
@@ -14083,6 +14415,39 @@ export class HwpDocument {
             return getStringFromWasm0(ptr2, len2);
         } finally {
             wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
+     * 경로가 가리키는 표의 속성을 수정한다 (`setTableProperties`의 경로판).
+     * 안쪽 표의 캡션을 넣거나 빼거나 바꾸는 JSON은 거절한다.
+     *
+     * `cell_path_json` 형식과 중첩 예시는 `getTableDimensionsByPath` 설명을 본다.
+     * @param {number} section_idx
+     * @param {number} parent_para_idx
+     * @param {string} cell_path_json
+     * @param {string} json
+     * @returns {string}
+     */
+    setTablePropertiesByPath(section_idx, parent_para_idx, cell_path_json, json) {
+        let deferred4_0;
+        let deferred4_1;
+        try {
+            const ptr0 = passStringToWasm0(cell_path_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            const ret = wasm.hwpdocument_setTablePropertiesByPath(this.__wbg_ptr, section_idx, parent_para_idx, ptr0, len0, ptr1, len1);
+            var ptr3 = ret[0];
+            var len3 = ret[1];
+            if (ret[3]) {
+                ptr3 = 0; len3 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred4_0 = ptr3;
+            deferred4_1 = len3;
+            return getStringFromWasm0(ptr3, len3);
+        } finally {
+            wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
         }
     }
     /**
@@ -14436,6 +14801,37 @@ export class HwpDocument {
         }
     }
     /**
+     * 경로가 가리키는 표의 병합된 셀을 나눈다 (`splitTableCell`의 경로판).
+     *
+     * `cell_path_json` 형식과 중첩 예시는 `getTableDimensionsByPath` 설명을 본다.
+     * @param {number} section_idx
+     * @param {number} parent_para_idx
+     * @param {string} cell_path_json
+     * @param {number} row
+     * @param {number} col
+     * @returns {string}
+     */
+    splitTableCellByPath(section_idx, parent_para_idx, cell_path_json, row, col) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(cell_path_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.hwpdocument_splitTableCellByPath(this.__wbg_ptr, section_idx, parent_para_idx, ptr0, len0, row, col);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
      * 셀을 N줄 × M칸으로 분할한다.
      *
      * 반환값: JSON `{"ok":true,"cellCount":<N>}`
@@ -14466,6 +14862,41 @@ export class HwpDocument {
             return getStringFromWasm0(ptr1, len1);
         } finally {
             wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * 경로가 가리키는 표의 셀을 N줄 × M칸으로 나눈다 (`splitTableCellInto`의 경로판).
+     *
+     * `cell_path_json` 형식과 중첩 예시는 `getTableDimensionsByPath` 설명을 본다.
+     * @param {number} section_idx
+     * @param {number} parent_para_idx
+     * @param {string} cell_path_json
+     * @param {number} row
+     * @param {number} col
+     * @param {number} n_rows
+     * @param {number} m_cols
+     * @param {boolean} equal_row_height
+     * @param {boolean} merge_first
+     * @returns {string}
+     */
+    splitTableCellIntoByPath(section_idx, parent_para_idx, cell_path_json, row, col, n_rows, m_cols, equal_row_height, merge_first) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(cell_path_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.hwpdocument_splitTableCellIntoByPath(this.__wbg_ptr, section_idx, parent_para_idx, ptr0, len0, row, col, n_rows, m_cols, equal_row_height, merge_first);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
         }
     }
     /**
@@ -14528,6 +14959,42 @@ export class HwpDocument {
             return getStringFromWasm0(ptr1, len1);
         } finally {
             wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * 경로가 가리키는 표의 범위 셀을 N줄 × M칸으로 나눈다 (`splitTableCellsInRange`의 경로판).
+     *
+     * `cell_path_json` 형식과 중첩 예시는 `getTableDimensionsByPath` 설명을 본다.
+     * @param {number} section_idx
+     * @param {number} parent_para_idx
+     * @param {string} cell_path_json
+     * @param {number} start_row
+     * @param {number} start_col
+     * @param {number} end_row
+     * @param {number} end_col
+     * @param {number} n_rows
+     * @param {number} m_cols
+     * @param {boolean} equal_row_height
+     * @returns {string}
+     */
+    splitTableCellsInRangeByPath(section_idx, parent_para_idx, cell_path_json, start_row, start_col, end_row, end_col, n_rows, m_cols, equal_row_height) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(cell_path_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.hwpdocument_splitTableCellsInRangeByPath(this.__wbg_ptr, section_idx, parent_para_idx, ptr0, len0, start_row, start_col, end_row, end_col, n_rows, m_cols, equal_row_height);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
         }
     }
     /**
@@ -14598,6 +15065,12 @@ export class HwpDocument {
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }
+    }
+    /**
+     * 행/열 바꿈 복사 버퍼를 둘째 자리와 맞바꾼다.
+     */
+    swapTableTransposeClipboard() {
+        wasm.hwpdocument_swapTableTransposeClipboard(this.__wbg_ptr);
     }
     /**
      * 커서가 든 셀을 기준으로 표를 고친다 — 웹한글컨트롤 `Run("TableInsert*"·"TableDelete*")`.
@@ -14957,7 +15430,7 @@ export class HwpViewer {
         wasm.hwpviewer_setZoom(this.__wbg_ptr, zoom);
     }
     /**
-     * 뷰포트 업데이트 (스크롤/리사이즈 시 호출)
+     * 확대된 문서의 CSS px 단위로 뷰포트를 업데이트한다 (쪽 간격은 기준 배율에서 10px).
      * @param {number} scroll_x
      * @param {number} scroll_y
      * @param {number} width
