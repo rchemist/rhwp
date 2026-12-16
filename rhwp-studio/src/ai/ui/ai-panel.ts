@@ -170,7 +170,7 @@ class AssistantView {
     };
     if (proposal.tool === 'create_document') {
       card.append(el('div', 'ai-change-line', t('ai.change.createNote')));
-    } else if (proposal.tool === 'insert_paragraphs' || proposal.tool === 'insert_table') {
+    } else if (proposal.tool === 'insert_paragraphs' || proposal.tool === 'insert_table' || proposal.tool === 'insert_blocks') {
       card.append(line('ai-change-after', '+', 'ins', proposal.inserted));
     } else if (proposal.tool === 'insert_footnote') {
       card.append(line('ai-change-after', t('ai.change.footnoteLabel'), 'ins', proposal.inserted));

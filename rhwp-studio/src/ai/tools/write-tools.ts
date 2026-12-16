@@ -20,6 +20,11 @@ const MAX_TABLE_COLUMNS = 20;
 const MAX_TABLE_CELLS = 400;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const MAX_REPLACE_CHARS = 2000;
+export const MAX_BLOCKS = 200;
+export const MAX_BLOCK_CHARS = 60000;
+export const MAX_BLOCK_PARAGRAPHS = 500;
+const MAX_BLOCK_TEXT_CHARS = 4000;
+const MAX_LIST_ITEMS = 100;
 const CONTEXT_CHARS = 30;
 /** 한 문단 안의 글만 바꾼다 — 줄바꿈·제어 문자로 문단을 나누거나 개체 자리를 만들지 않는다. */
 const FORBIDDEN = /[\u0000-\u001f\u007f\u2028\u2029]/;
@@ -71,6 +76,16 @@ export interface DocumentWriter {
     cellPara: number, start: number, end: number, propsJson: string,
   ): string;
   applyParaFormat(section: number, paragraph: number, propsJson: string): string;
+  /** 문단 모양·글자 모양을 ID 로 지정한다 — 직접 서식까지 스타일의 것으로 되돌릴 때 쓴다. */
+  setParaShapeId(section: number, paragraph: number, paraShapeId: number): string;
+  setCharShapeId(section: number, paragraph: number, start: number, end: number, charShapeId: number): string;
+  /** `offset` 에서 문단을 나누고 뒤 문단을 새 쪽에서 시작하게 한다. */
+  insertPageBreak(section: number, paragraph: number, offset: number): string;
+  /** 새 문단 번호 정의를 만든다. 반환값은 1부터 센 번호 ID. */
+  createNumbering(json: string): number;
+  /** 묶음 모드 — 사이의 뮤테이션은 재조판을 `endBatch` 한 번으로 미룬다. */
+  beginBatch(): string;
+  endBatch(): string;
   applyParaFormatInCell(
     section: number, parentPara: number, controlIndex: number, cellIndex: number, cellPara: number, propsJson: string,
   ): string;
@@ -83,6 +98,7 @@ export interface DocumentWriter {
   ensureDefaultBullet(bulletChar: string): number;
   ensureDefaultNumbering(): number;
   getStyleList(): string;
+  getStyleAt(section: number, paragraph: number): string;
   applyStyle(section: number, paragraph: number, styleId: number): string;
   getParaPropertiesAt(section: number, paragraph: number): string;
   getTableDimensions(section: number, parentPara: number, controlIndex: number): string;
@@ -147,7 +163,7 @@ export interface WriteHost {
 }
 
 export type WriteToolName =
-  | 'replace_text' | 'fill_field' | 'insert_paragraphs' | 'create_document'
+  | 'replace_text' | 'fill_field' | 'insert_paragraphs' | 'insert_blocks' | 'create_document'
   | 'format_text' | 'format_paragraph' | 'insert_table'
   | 'delete_paragraph' | 'set_list' | 'apply_style' | 'edit_table' | 'set_cell_text'
   | 'set_header_footer' | 'insert_footnote'
@@ -164,6 +180,8 @@ export interface WriteProposal {
   location: {
     section?: number;
     paragraph?: number;
+    /** `insert_blocks` 가 적용한 뒤 채우는 마지막 문단 */
+    endParagraph?: number;
     inTable?: boolean;
     field?: string;
     /** 문단 추가 자리 */
@@ -255,6 +273,55 @@ const WRITE_SCHEMAS: Record<WriteToolName, ToolSchema> = {
       },
     },
     required: ['position', 'paragraphs'],
+    additionalProperties: false,
+  },
+  insert_blocks: {
+    type: 'object',
+    properties: {
+      position: {
+        type: 'string', enum: ['start', 'end', 'after'],
+        description: 'Where to add: start or end of the document, or after the body paragraph containing `after`.',
+      },
+      after: {
+        type: 'string', minLength: 1, maxLength: MAX_FIND_CHARS,
+        description: 'With position "after": exact text from the body paragraph to add after (must occur once).',
+      },
+      blocks: {
+        type: 'array', minItems: 1, maxItems: MAX_BLOCKS,
+        description: `Blocks in document order. Up to ${MAX_BLOCKS} blocks, ${MAX_BLOCK_CHARS} characters of text and `
+          + `${MAX_BLOCK_PARAGRAPHS} new paragraphs in total per call. No line breaks inside any text.`,
+        items: {
+          type: 'object',
+          properties: {
+            type: {
+              type: 'string', enum: ['heading', 'paragraph', 'bullets', 'numbered', 'table', 'page_break'],
+              description: 'heading needs level and text; paragraph needs text (style optional); bullets and numbered need '
+                + 'items; table needs rows (header optional); page_break takes nothing else.',
+            },
+            level: { type: 'integer', minimum: 1, maximum: 6, description: 'Heading level.' },
+            text: { type: 'string', maxLength: MAX_BLOCK_TEXT_CHARS, description: 'Heading or paragraph text.' },
+            style: {
+              type: 'string', minLength: 1, maxLength: 100,
+              description: 'Paragraph style name; the default is the body style 바탕글 or 본문.',
+            },
+            items: {
+              type: 'array', minItems: 1, maxItems: MAX_LIST_ITEMS,
+              items: { type: 'string', maxLength: MAX_BLOCK_TEXT_CHARS },
+              description: 'List items, one paragraph each.',
+            },
+            rows: {
+              type: 'array', minItems: 1, maxItems: MAX_TABLE_CELLS,
+              items: { type: 'array', maxItems: MAX_TABLE_COLUMNS, items: { type: 'string', maxLength: MAX_REPLACE_CHARS } },
+              description: `Table rows of cell texts, all the same length (at most ${MAX_TABLE_COLUMNS} columns, ${MAX_TABLE_CELLS} cells).`,
+            },
+            header: { type: 'boolean', description: 'The first table row is a header row (bold, centred).' },
+          },
+          required: ['type'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['position', 'blocks'],
     additionalProperties: false,
   },
   create_document: {
@@ -628,6 +695,16 @@ export const WRITE_TOOL_DEFS: readonly AiToolDef[] = [
     inputSchema: WRITE_SCHEMAS.insert_paragraphs as unknown as Record<string, unknown>,
   },
   {
+    name: 'insert_blocks',
+    description: 'Write a structured piece of new content in one step: headings, paragraphs, bullet and numbered lists, '
+      + 'tables and page breaks, in order. Prefer this over many insert_paragraphs / apply_style / set_list calls when '
+      + 'writing anything with more than one part. The result gives the first and last new paragraph, so you can '
+      + 'continue after them. Shown to the user for approval.',
+    inputSchema: WRITE_SCHEMAS.insert_blocks as unknown as Record<string, unknown>,
+    // 블록 종류마다 다른 선택 매개변수를 가진 중첩 schema 라 클라이언트 검증만 한다.
+    strict: false,
+  },
+  {
     name: 'format_text',
     description: 'Change character formatting (bold, italic, underline, strikethrough, size, color, highlight, font, '
       + 'width ratio, spacing) of '
@@ -806,7 +883,7 @@ export const WRITE_TOOL_DEFS: readonly AiToolDef[] = [
 ];
 
 const WRITE_TOOL_NAMES: readonly string[] = [
-  'replace_text', 'fill_field', 'insert_paragraphs', 'format_text', 'format_paragraph', 'insert_table',
+  'replace_text', 'fill_field', 'insert_paragraphs', 'insert_blocks', 'format_text', 'format_paragraph', 'insert_table',
   'delete_paragraph', 'set_list', 'apply_style', 'edit_table', 'set_cell_text', 'set_header_footer', 'insert_footnote',
   'replace_all', 'format_cell', 'page_setup',
   'set_table_border', 'set_cell_size', 'insert_hyperlink', 'add_bookmark', 'insert_equation', 'set_columns',
@@ -1213,6 +1290,23 @@ function emptyParagraphAt(doc: DocumentWriter, position: 'start' | 'end' | 'afte
   return { section, paragraph: last + 1 };
 }
 
+/** 빈 문단에 표를 만들고 칸을 채운다. 표를 품은 문단 번호와 컨트롤 번호를 돌려준다. */
+function fillNewTable(
+  doc: DocumentWriter, section: number, paragraph: number, rows: number, columns: number, cells: readonly string[],
+): { paragraph: number; control: number } {
+  const created = JSON.parse(doc.createTable(section, paragraph, 0, rows, columns)) as {
+    ok?: boolean; paraIdx?: number; controlIdx?: number;
+  };
+  if (!created.ok) throw new Error('createTable failed');
+  const parentPara = created.paraIdx ?? paragraph;
+  const control = created.controlIdx ?? 0;
+  // 새 표의 칸은 행 우선 순서로 번호가 붙는다(병합 없음).
+  cells.forEach((text, index) => {
+    if (text) ok(doc.insertTextInCell(section, parentPara, control, index, 0, 0, text), 'insertTextInCell');
+  });
+  return { paragraph: parentPara, control };
+}
+
 function prepareTable(host: WriteHost, input: Record<string, unknown>): WriteProposal {
   const position = input.position as 'start' | 'end' | 'after';
   const after = input.after as string | undefined;
@@ -1251,18 +1345,292 @@ function prepareTable(host: WriteHost, input: Record<string, unknown>): WritePro
         // 표 뒤 문단에 번호가 붙는다(실측: 개요 1 뒤의 표 → 「4. 항목」). 그때만 바탕글로 되돌린다.
         const head = (JSON.parse(target.getParaPropertiesAt(spot.section, spot.paragraph)) as { headType?: string }).headType;
         if (head && head !== 'None') ok(target.applyStyle(spot.section, spot.paragraph, 0), 'applyStyle');
-        const created = JSON.parse(target.createTable(spot.section, spot.paragraph, 0, rows, columns)) as {
-          ok?: boolean; paraIdx?: number; controlIdx?: number;
-        };
-        if (!created.ok) throw new Error('createTable failed');
-        const parentPara = created.paraIdx ?? spot.paragraph;
-        const control = created.controlIdx ?? 0;
-        // 새 표의 칸은 행 우선 순서로 번호가 붙는다(병합 없음).
-        cells.forEach((text, index) => {
-          if (text) ok(target.insertTextInCell(spot.section, parentPara, control, index, 0, 0, text), 'insertTextInCell');
-        });
+        fillNewTable(target, spot.section, spot.paragraph, rows, columns, cells);
       }),
     };
+  });
+}
+
+type Block =
+  | { type: 'heading'; level: number; text: string }
+  | { type: 'paragraph'; text: string; style?: string }
+  | { type: 'bullets' | 'numbered'; items: string[] }
+  | { type: 'table'; rows: string[][]; header?: boolean }
+  | { type: 'page_break' };
+
+/** 블록 종류별 [필수, 선택] 필드. */
+const BLOCK_FIELDS: Record<Block['type'], [readonly string[], readonly string[]]> = {
+  heading: [['level', 'text'], []],
+  paragraph: [['text'], ['style']],
+  bullets: [['items'], []],
+  numbered: [['items'], []],
+  table: [['rows'], ['header']],
+  page_break: [[], []],
+};
+
+/** 문서에 개요·제목 스타일이 없을 때 제목 글자 크기(pt). */
+const HEADING_FALLBACK_PT = [18, 16, 14, 12, 11, 10];
+
+interface DocStyle { id: number; name: string; englishName?: string; paraShapeId: number; charShapeId: number }
+
+/** 번호 목록 블록의 번호 정의 — `ensureDefaultNumbering` 과 같은 수준별 모양(1. 가) …). */
+const LIST_NUMBERING = JSON.stringify({
+  levelFormats: ['^1.', '^2)', '^3)', '^4)', '^5)', '^6)', '^7)'],
+  numberFormats: [0, 8, 0, 8, 1, 10, 9],
+  startNumber: 1,
+});
+
+/**
+ * 번호 목록 블록마다 새 번호 정의를 쓴다 — 저마다 1 부터 세고, 개요 제목과 카운터를 나누지
+ * 않는다(문서의 첫 번호 정의는 구역 개요 번호가 함께 쓴다).
+ */
+function newListNumbering(doc: DocumentWriter): string {
+  doc.ensureDefaultNumbering();
+  return JSON.stringify({ headType: 'Number', numberingId: doc.createNumbering(LIST_NUMBERING), paraLevel: 0 });
+}
+
+/** 블록별 필드와 전체 상한을 검사한다. schema 검증은 이미 지났다. */
+function checkBlocks(blocks: readonly Record<string, unknown>[]): Block[] {
+  let chars = 0;
+  let paragraphs = 0;
+  const addText = (text: string, at: string) => {
+    if (FORBIDDEN.test(text)) throw new WriteRefused(`${at}: text must not contain line breaks or control characters.`);
+    chars += text.length;
+  };
+  blocks.forEach((block, index) => {
+    const type = block.type as Block['type'];
+    const at = `blocks[${index}] (${type})`;
+    const [required, optional] = BLOCK_FIELDS[type];
+    const missing = required.find((key) => !(key in block));
+    if (missing) throw new WriteRefused(`${at} needs ${missing}.`);
+    const extra = Object.keys(block).find((key) => key !== 'type' && !required.includes(key) && !optional.includes(key));
+    if (extra) throw new WriteRefused(`${at} does not take ${extra}.`);
+    if (typeof block.text === 'string') addText(block.text, at);
+    if (type === 'bullets' || type === 'numbered') {
+      for (const item of block.items as string[]) addText(item, at);
+      paragraphs += (block.items as string[]).length;
+    } else {
+      paragraphs += 1;
+    }
+    if (type === 'table') {
+      const rows = block.rows as string[][];
+      const columns = rows[0].length;
+      if (columns === 0 || rows.some((row) => row.length !== columns)) {
+        throw new WriteRefused(`${at}: every row needs the same number of cells (at least one).`);
+      }
+      if (rows.length * columns > MAX_TABLE_CELLS) throw new WriteRefused(`${at}: at most ${MAX_TABLE_CELLS} cells.`);
+      for (const row of rows) for (const cell of row) addText(cell, at);
+    }
+  });
+  if (chars > MAX_BLOCK_CHARS) throw new WriteRefused(`The blocks have ${chars} characters; the limit is ${MAX_BLOCK_CHARS}. Split them into several calls.`);
+  if (paragraphs > MAX_BLOCK_PARAGRAPHS) {
+    throw new WriteRefused(`The blocks make ${paragraphs} paragraphs; the limit is ${MAX_BLOCK_PARAGRAPHS}. Split them into several calls.`);
+  }
+  return blocks as unknown as Block[];
+}
+
+/** 문서의 개요 스타일, 없으면 제목 스타일. 둘 다 없으면 null. */
+function headingStyle(styles: readonly DocStyle[], level: number): DocStyle | null {
+  const names = [`개요 ${level}`, `Outline ${level}`, `제목 ${level}`, `Heading ${level}`, ...(level === 1 ? ['제목', 'Title'] : [])];
+  for (const name of names) {
+    const found = styles.find((s) => s.name === name || s.englishName?.toLowerCase() === name.toLowerCase());
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * 문단의 모양을 스타일 그대로(목록이면 `paraShapeId` 로) 맞춘다. 새 문단은 앞 문단을 나눠 만들어
+ * 직접 서식(정렬·글머리표·굵게 등)을 물려받는데, `applyStyle` 은 직접 서식을 남긴다 — 모양 ID 까지
+ * 지정해 지운다. 스타일·문단 모양 변경은 호출마다 구역 전체를 다시 구성하므로 이미 같으면
+ * 건너뛴다(같은 모양이 이어지는 문단은 나눌 때 물려받는다).
+ */
+function setParagraphShape(
+  doc: DocumentWriter, section: number, paragraph: number, style: DocStyle, paraShapeId = style.paraShapeId,
+): void {
+  if ((JSON.parse(doc.getStyleAt(section, paragraph)) as { id: number }).id !== style.id) {
+    ok(doc.applyStyle(section, paragraph, style.id), 'applyStyle');
+  }
+  if (paraShapeIdAt(doc, section, paragraph) !== paraShapeId) {
+    ok(doc.setParaShapeId(section, paragraph, paraShapeId), 'setParaShapeId');
+  }
+  const length = doc.getParagraphLength(section, paragraph);
+  if (length > 0) ok(doc.setCharShapeId(section, paragraph, 0, length, style.charShapeId), 'setCharShapeId');
+}
+
+function paraShapeIdAt(doc: DocumentWriter, section: number, paragraph: number): number | undefined {
+  return (JSON.parse(doc.getParaPropertiesAt(section, paragraph)) as { paraShapeId?: number }).paraShapeId;
+}
+
+function previewBlock(block: Block): string {
+  switch (block.type) {
+    case 'heading': return `${'#'.repeat(block.level)} ${block.text}`;
+    case 'paragraph': return block.text;
+    case 'bullets': return block.items.map((item) => `• ${item}`).join('\n');
+    case 'numbered': return block.items.map((item, i) => `${i + 1}. ${item}`).join('\n');
+    case 'table': return block.rows.map((row) => row.join(' | ')).join('\n');
+    case 'page_break': return '--- page break ---';
+  }
+}
+
+function prepareBlocks(host: WriteHost, input: Record<string, unknown>): WriteProposal {
+  const position = input.position as 'start' | 'end' | 'after';
+  const after = input.after as string | undefined;
+  if (position === 'after' && !after) throw new WriteRefused('position "after" needs the after text.');
+  if (position !== 'after' && after !== undefined) throw new WriteRefused('after is only used with position "after".');
+  const blocks = checkBlocks(input.blocks as Record<string, unknown>[]);
+
+  return host.read((doc) => {
+    const styles = JSON.parse(doc.getStyleList()) as DocStyle[];
+    const body = styles.find((s) => s.name === '바탕글') ?? styles.find((s) => s.name === '본문') ?? styles[0];
+    // 없는 스타일 이름은 문서를 바꾸기 전에 거절한다.
+    const paragraphStyles = blocks.map((block) => (block.type === 'paragraph' && block.style !== undefined
+      ? styles.find((s) => s.id === findStyle(doc, block.style!).id)!
+      : body));
+    const missingHeadings = [...new Set(blocks.flatMap((block) => (
+      block.type === 'heading' && !headingStyle(styles, block.level) ? [block.level] : [])))];
+    const where = position === 'after' ? locate(doc, after!, undefined) : null;
+    if (where) requireBody(where.hit, 'Inserting blocks');
+    const lastSection = doc.getSectionCount() - 1;
+    const location: WriteProposal['location'] = where
+      ? { section: where.hit.sec, paragraph: where.hit.para, position }
+      : position === 'start'
+        ? { section: 0, paragraph: 0, position }
+        : { section: lastSection, paragraph: doc.getParagraphCount(lastSection) - 1, position };
+
+    const proposal: WriteProposal = {
+      tool: 'insert_blocks',
+      location,
+      prefix: '',
+      removed: '',
+      inserted: blocks.map(previewBlock).join('\n'),
+      suffix: '',
+      format: { blocks: blocks.length },
+      ...(missingHeadings.length > 0 ? {
+        note: `The document has no outline or title style for heading level ${missingHeadings.join(', ')}; `
+          + 'those headings are bold body text in a larger size.',
+      } : {}),
+      apply: () => host.transaction('AI: 블록 넣기', (tx) => {
+        const target = tx.doc();
+        if (where) relocate(target, after!, undefined, where);
+        const section = where ? where.hit.sec : position === 'start' ? 0 : target.getSectionCount() - 1;
+        /** 마지막으로 쓴 문단. 첫 문단을 만들기 전에는 null. */
+        let at: number | null = null;
+        let first = 0;
+        /** 표 뒤에 생긴 빈 문단 — 다음 블록이 그대로 쓴다. */
+        let spare: number | null = null;
+        let pageBreak = false;
+
+        const breakAfter = (paragraph: number) => ok(
+          target.insertPageBreak(section, paragraph, target.getLogicalLength(section, paragraph)), 'insertPageBreak');
+
+        const nextParagraph = (): number => {
+          let next: number;
+          if (at === null) {
+            const last = target.getParagraphCount(section) - 1;
+            if (pageBreak && position === 'after') {
+              breakAfter(where!.hit.para);
+              next = where!.hit.para + 1;
+            } else if (pageBreak && position === 'end' && bodyText(target, section, last).length > 0) {
+              breakAfter(last);
+              next = last + 1;
+            } else {
+              next = emptyParagraphAt(target, position, where?.hit ?? null).paragraph;
+            }
+            first = next;
+          } else if (spare !== null && !pageBreak) {
+            next = spare;
+          } else {
+            const previous: number = spare ?? at;
+            if (pageBreak) breakAfter(previous);
+            else appendAfter(target, section, previous, ['']);
+            next = previous + 1;
+          }
+          spare = null;
+          pageBreak = false;
+          at = next;
+          return next;
+        };
+
+        const write = (text: string, style: DocStyle, paraShapeId?: number): number => {
+          const paragraph = nextParagraph();
+          if (text) ok(target.insertText(section, paragraph, 0, text), 'insertText');
+          setParagraphShape(target, section, paragraph, style, paraShapeId);
+          return paragraph;
+        };
+
+        const writeBlock = (block: Block, index: number): void => {
+          switch (block.type) {
+            case 'page_break':
+              // 문서 맨 앞에 넣는 첫 블록이면 나눌 앞 내용이 없다.
+              if (!(at === null && position === 'start')) pageBreak = true;
+              break;
+            case 'heading': {
+              const style = headingStyle(styles, block.level);
+              const paragraph = write(block.text, style ?? body);
+              const length = target.getParagraphLength(section, paragraph);
+              if (!style && length > 0) {
+                ok(target.applyCharFormat(section, paragraph, 0, length,
+                  JSON.stringify({ bold: true, fontSize: HEADING_FALLBACK_PT[block.level - 1] * 100 })), 'applyCharFormat');
+              }
+              break;
+            }
+            case 'paragraph':
+              write(block.text, paragraphStyles[index]);
+              break;
+            case 'bullets':
+            case 'numbered': {
+              const props = block.type === 'bullets' ? listProps(target, 'bullet') : newListNumbering(target);
+              // 첫 항목에서 만든 목록 문단 모양을 나머지 항목에 그대로 쓴다.
+              const [head, ...rest] = block.items;
+              const first = write(head, body);
+              ok(target.applyParaFormat(section, first, props), 'applyParaFormat');
+              const shape = paraShapeIdAt(target, section, first);
+              for (const item of rest) write(item, body, shape);
+              break;
+            }
+            case 'table': {
+              const spot = write('', body);
+              const rows = block.rows.length;
+              const columns = block.rows[0].length;
+              const count = target.getParagraphCount(section);
+              const table = fillNewTable(target, section, spot, rows, columns, block.rows.flat());
+              at = table.paragraph;
+              const following = table.paragraph + 1;
+              if (target.getParagraphCount(section) > count && bodyText(target, section, following).length === 0) {
+                spare = following;
+              }
+              if (block.header) {
+                block.rows[0].forEach((text, cell) => {
+                  if (!text) return;
+                  ok(target.applyCharFormatInCell(section, table.paragraph, table.control, cell, 0, 0, text.length,
+                    JSON.stringify({ bold: true })), 'applyCharFormatInCell');
+                  ok(target.applyParaFormatInCell(section, table.paragraph, table.control, cell, 0,
+                    JSON.stringify({ alignment: 'center' })), 'applyParaFormatInCell');
+                });
+              }
+              break;
+            }
+          }
+        };
+
+        // 문단 수백 개를 하나씩 재조판하면 분 단위가 걸린다 — 묶어서 끝에 한 번만 한다.
+        target.beginBatch();
+        try {
+          blocks.forEach(writeBlock);
+        // 끝의 쪽 나누기: 새 쪽에서 시작하는 빈 문단을 남긴다.
+          if (pageBreak) setParagraphShape(target, section, nextParagraph(), body);
+        } finally {
+          target.endBatch();
+        }
+
+        if (at === null) throw new WriteRefused('The blocks have no content to insert at this position.');
+        location.section = section;
+        location.paragraph = first;
+        location.endParagraph = spare ?? at;
+      }),
+    };
+    return proposal;
   });
 }
 
@@ -1308,6 +1676,15 @@ function prepareDeleteParagraph(host: WriteHost, input: Record<string, unknown>)
   });
 }
 
+/** studio 의 글머리표·문단 번호 명령과 같은 문단 속성. */
+function listProps(doc: DocumentWriter, list: 'bullet' | 'number' | 'none'): string {
+  return JSON.stringify(list === 'none'
+    ? { headType: 'None', numberingId: 0 }
+    : list === 'bullet'
+      ? { headType: 'Bullet', numberingId: doc.ensureDefaultBullet('●'), paraLevel: 0 }
+      : { headType: 'Number', numberingId: doc.ensureDefaultNumbering(), paraLevel: 0 });
+}
+
 function prepareSetList(host: WriteHost, input: Record<string, unknown>): WriteProposal {
   const find = input.find as string;
   const occurrence = input.occurrence as number | undefined;
@@ -1323,13 +1700,7 @@ function prepareSetList(host: WriteHost, input: Record<string, unknown>): WriteP
       apply: () => host.transaction('AI: 글머리표·번호', (tx) => {
         const target = tx.doc();
         relocate(target, find, occurrence, where);
-        // studio 의 글머리표·문단 번호 명령과 같은 속성으로 보낸다.
-        const props = list === 'none'
-          ? { headType: 'None', numberingId: 0 }
-          : list === 'bullet'
-            ? { headType: 'Bullet', numberingId: target.ensureDefaultBullet('●'), paraLevel: 0 }
-            : { headType: 'Number', numberingId: target.ensureDefaultNumbering(), paraLevel: 0 };
-        const json = JSON.stringify(props);
+        const json = listProps(target, list);
         const cell = hit.cellContext;
         ok(cell
           ? target.applyParaFormatInCell(hit.sec, cell.parentPara, cell.ctrlIdx, cell.cellIdx, cell.cellPara, json)
@@ -2124,6 +2495,7 @@ export function prepareWrite(host: WriteHost, call: AiToolCall): WriteProposal {
     case 'replace_text': return prepareReplace(host, checked.value);
     case 'fill_field': return prepareFill(host, checked.value);
     case 'insert_paragraphs': return prepareInsert(host, checked.value);
+    case 'insert_blocks': return prepareBlocks(host, checked.value);
     case 'create_document': return prepareCreate(host);
     case 'format_text': return prepareFormatText(host, checked.value);
     case 'format_paragraph': return prepareFormatParagraph(host, checked.value);

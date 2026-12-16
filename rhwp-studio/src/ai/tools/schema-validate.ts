@@ -6,7 +6,7 @@
  *
  * 지원: `type: object`(properties·required·additionalProperties: false),
  * `integer`·`number`(minimum·maximum), `string`(minLength·maxLength·enum), `boolean`,
- * 문자열 배열 `array`(items·minItems·maxItems).
+ * `array`(items·minItems·maxItems — 원소는 문자열, 문자열 배열, 객체).
  */
 export type ToolSchema = {
   type: 'object';
@@ -23,10 +23,15 @@ export type PropertySchema =
   | {
     type: 'array';
     description: string;
-    items: { type: 'string'; maxLength?: number };
+    items: ItemSchema;
     minItems?: number;
     maxItems?: number;
   };
+
+export type ItemSchema =
+  | { type: 'string'; maxLength?: number }
+  | { type: 'array'; items: { type: 'string'; maxLength?: number }; maxItems?: number }
+  | ToolSchema;
 
 export type ValidationResult =
   | { ok: true; value: Record<string, unknown> }
@@ -85,9 +90,8 @@ export function validateToolInput(schema: ToolSchema, input: unknown): Validatio
         if (prop.maxItems !== undefined && field.length > prop.maxItems) {
           return { ok: false, error: `${key} 는 ${prop.maxItems}개 이하여야 합니다.` };
         }
-        const max = prop.items.maxLength;
-        const bad = field.findIndex((item) => typeof item !== 'string' || (max !== undefined && item.length > max));
-        if (bad >= 0) return { ok: false, error: `${key}[${bad}] 는 ${max ?? ''}자 이하 문자열이어야 합니다.` };
+        const error = checkItems(key, prop.items, field);
+        if (error) return { ok: false, error };
         break;
       }
       case 'boolean':
@@ -96,4 +100,26 @@ export function validateToolInput(schema: ToolSchema, input: unknown): Validatio
     }
   }
   return { ok: true, value };
+}
+
+/** 배열 원소를 검사한다. 첫 번째 어긋난 원소의 오류를 돌려주고, 모두 맞으면 null. */
+function checkItems(key: string, items: ItemSchema, field: readonly unknown[]): string | null {
+  for (let i = 0; i < field.length; i += 1) {
+    const item = field[i];
+    const at = `${key}[${i}]`;
+    if (items.type === 'string') {
+      if (typeof item !== 'string' || (items.maxLength !== undefined && item.length > items.maxLength)) {
+        return `${at} 는 ${items.maxLength ?? ''}자 이하 문자열이어야 합니다.`;
+      }
+    } else if (items.type === 'array') {
+      if (!Array.isArray(item)) return `${at} 는 배열이어야 합니다.`;
+      if (items.maxItems !== undefined && item.length > items.maxItems) return `${at} 는 ${items.maxItems}개 이하여야 합니다.`;
+      const error = checkItems(at, items.items, item);
+      if (error) return error;
+    } else {
+      const checked = validateToolInput(items, item);
+      if (!checked.ok) return `${at}: ${checked.error}`;
+    }
+  }
+  return null;
 }

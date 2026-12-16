@@ -172,7 +172,7 @@ const refused = (pattern: RegExp) => (error: unknown) => error instanceof WriteR
 
 test('쓰기 도구 목록과 이름 판정', () => {
   assert.deepEqual(WRITE_TOOL_DEFS.map((t) => t.name), [
-    'replace_text', 'fill_field', 'insert_paragraphs', 'format_text', 'format_paragraph', 'insert_table',
+    'replace_text', 'fill_field', 'insert_paragraphs', 'insert_blocks', 'format_text', 'format_paragraph', 'insert_table',
     'delete_paragraph', 'set_list', 'apply_style', 'edit_table', 'set_cell_text', 'set_header_footer', 'insert_footnote',
     'replace_all', 'format_cell', 'page_setup',
     'set_table_border', 'set_cell_size', 'insert_hyperlink', 'add_bookmark', 'insert_equation', 'set_columns',
