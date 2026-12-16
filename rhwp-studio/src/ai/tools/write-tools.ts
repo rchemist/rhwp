@@ -141,6 +141,7 @@ export interface DocumentWriter {
   getPageDef(section: number): string;
   setPageDef(section: number, json: string): string;
   setCellProperties(section: number, parentPara: number, controlIndex: number, cellIndex: number, json: string): string;
+  setTableProperties(section: number, parentPara: number, controlIndex: number, json: string): string;
   insertHyperlinkEx(json: string): number;
   addBookmark(section: number, paragraph: number, offset: number, name: string): string;
   getBookmarks(): string;
@@ -343,7 +344,8 @@ const WRITE_SCHEMAS: Record<WriteToolName, ToolSchema> = {
             columnWidths: {
               type: 'array', maxItems: MAX_TABLE_COLUMNS, items: { type: 'number', minimum: 0.1, maximum: 1000 },
               description: 'Table only: relative width of each column, one per column, for example [1, 3, 1]. Only the '
-                + 'proportions count; the table keeps its full width. Default: equal columns.',
+                + 'proportions count; the table keeps its full width. Pass it whenever you create a table. '
+                + 'Default: sized from the length of the text in each column.',
             },
           },
           required: ['type'],
@@ -764,7 +766,7 @@ export const WRITE_TOOL_DEFS: readonly AiToolDef[] = [
     name: 'insert_blocks',
     description: 'Write a structured piece of new content in one step: headings, paragraphs, bullet and numbered lists, '
       + 'tables and page breaks, in order. Prefer this over many insert_paragraphs / apply_style / set_list calls when '
-      + 'writing anything with more than one part. The result gives the first and last new paragraph, so you can '
+      + 'writing anything with more than one part. When creating a table, pass columnWidths. The result gives the first and last new paragraph, so you can '
       + 'continue after them. Shown to the user for approval.',
     inputSchema: WRITE_SCHEMAS.insert_blocks as unknown as Record<string, unknown>,
     // 블록 종류마다 다른 선택 매개변수를 가진 중첩 schema 라 클라이언트 검증만 한다.
@@ -1588,6 +1590,38 @@ function spaceAfterTables(
   }
 }
 
+/** 한 열이 차지할 수 있는 글자 폭(반각 단위)의 범위 — 너무 좁거나 한 열이 표를 다 먹지 않게 한다. */
+const COLUMN_TEXT_MIN = 6;
+const COLUMN_TEXT_MAX = 32;
+
+/** 반각 기준 글자 폭. 한글·한자·가나·전각 문자는 2 로 센다. */
+const textWidth = (text: string) => [...text].reduce(
+  (sum, ch) => sum + (/[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60]/.test(ch) ? 2 : 1), 0,
+);
+
+/** 열마다 가장 긴 칸 글에 맞춘 열 비율. */
+function columnRatiosFromText(rows: readonly (readonly string[])[]): number[] {
+  return rows[0].map((_, col) => Math.min(COLUMN_TEXT_MAX, Math.max(COLUMN_TEXT_MIN, ...rows.map((row) => textWidth(row[col])))));
+}
+
+/**
+ * 새 표의 기본값: 칸 단위로 쪽을 나누고(HWPX CELL) 머리 행을 되풀이하며, 쪽 영역 안에 두고,
+ * 표 아래에 한 줄쯤 띄운다(자리차지 표 뒤 문단의 '문단 위 간격'은 한/글처럼 표에 흡수된다).
+ */
+function applyNewTableDefaults(
+  doc: DocumentWriter, section: number, paragraph: number, control: number,
+  columns: number, header: boolean, body: DocStyle,
+): void {
+  const fontSize = styleProps(doc, body.id).charProps.fontSize as number;
+  ok(doc.setTableProperties(section, paragraph, control, JSON.stringify({
+    pageBreak: 2, repeatHeader: header, restrictInPage: true, outerBottom: fontSize,
+  })), 'setTableProperties');
+  if (!header) return;
+  for (let cell = 0; cell < columns; cell += 1) {
+    ok(doc.setCellProperties(section, paragraph, control, cell, JSON.stringify({ isHeader: true })), 'setCellProperties');
+  }
+}
+
 /** 열 너비를 비율대로 나눈다. 표 전체 너비는 그대로다. 여러 열에 걸친 칸은 걸친 열의 합. */
 function setColumnRatios(
   doc: DocumentWriter, section: number, paragraph: number, control: number, ratios: readonly number[],
@@ -1818,7 +1852,8 @@ function prepareBlocks(host: WriteHost, input: Record<string, unknown>): WritePr
               if (target.getParagraphCount(section) > count && bodyText(target, section, following).length === 0) {
                 spare = following;
               }
-              if (block.columnWidths) setColumnRatios(target, section, table.paragraph, table.control, block.columnWidths);
+              applyNewTableDefaults(target, section, table.paragraph, table.control, columns, block.header === true, body);
+              setColumnRatios(target, section, table.paragraph, table.control, block.columnWidths ?? columnRatiosFromText(block.rows));
               // 칸은 본문의 양쪽 정렬을 물려받으면 좁은 칸의 글자가 벌어진다 — 왼쪽(머리 행은 가운데)으로 둔다.
               block.rows.forEach((row, r) => row.forEach((text, c) => {
                 const cell = r * columns + c;
