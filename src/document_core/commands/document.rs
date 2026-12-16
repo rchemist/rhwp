@@ -482,6 +482,7 @@ impl DocumentCore {
             styles,
             canvas_metrics: None,
             last_canvas_metric_ticket: 0,
+            html_inherited_color: String::new(),
             legacy_font_outlines: Default::default(),
             metafile_fonts: Default::default(),
             font_environment: None,

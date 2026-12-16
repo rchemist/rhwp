@@ -24,6 +24,9 @@ impl DocumentCore {
         // 열린 서식 요소(span·b·i·u 등)의 이름과 style. 서식은 닫힐 때까지 안쪽 글에 이어진다.
         // 블록 style 은 맨 바깥에 둔다. 이름이 비어 있어 어느 닫는 태그와도 짝지어지지 않는다.
         let mut open_styles: Vec<(String, String)> = Vec::new();
+        if !self.html_inherited_color.is_empty() {
+            open_styles.push((String::new(), self.html_inherited_color.clone()));
+        }
         if !block_style.is_empty() {
             open_styles.push((String::new(), block_style.to_string()));
         }
@@ -219,10 +222,13 @@ impl DocumentCore {
                 .trim()
                 .to_string()
         };
-        let latin_name = parse_css_value(css, "font-family")
+        // 공백 있는 글꼴 이름은 style 속성 안에서 `&quot;` 로 감싸인다. 그 `;` 에서 선언이
+        // 끊기지 않게 엔티티를 먼저 푼다.
+        let font_css = decode_html_entities(css);
+        let latin_name = parse_css_value(&font_css, "font-family")
             .map(first_family)
             .filter(|n| !n.is_empty());
-        let east_name = parse_css_value(css, "mso-fareast-font-family")
+        let east_name = parse_css_value(&font_css, "mso-fareast-font-family")
             .map(first_family)
             .filter(|n| !n.is_empty());
         let east_ids = east_name
@@ -488,13 +494,24 @@ impl DocumentCore {
             "-apple-system",
             "inherit",
         ];
+        let name_lower = trimmed.to_lowercase();
+        // WebKit·Blink 가 화면 기본 글꼴 자리에 적는 가짜 이름. 어느 기기에도 그런 글꼴은 없다.
+        const PSEUDO_PREFIXES: [&str; 5] = [
+            "-webkit-",
+            "uictfont",
+            "blinkmacsystemfont",
+            "ui-",
+            ".applesystemui",
+        ];
         if trimmed.is_empty()
             || trimmed.chars().count() > 64
-            || GENERIC.contains(&trimmed.to_lowercase().as_str())
+            || GENERIC.contains(&name_lower.as_str())
+            || PSEUDO_PREFIXES
+                .iter()
+                .any(|prefix| name_lower.starts_with(prefix))
         {
             return None;
         }
-        let name_lower = trimmed.to_lowercase();
         let faces = &mut self.document.doc_info.font_faces;
         if faces.is_empty() {
             return None;

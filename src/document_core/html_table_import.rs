@@ -32,11 +32,23 @@ impl DocumentCore {
             border_styles: [u8; 4],        // 0=none, 1=solid, 2=dashed, 3=dotted, 4=double
             background_color: Option<u32>, // BGR
             content_html: String,
+            /// 칸 안 글이 이어받는 글자색 (칸 > 행 > 표). 없으면 빈 문자열.
+            text_color_css: String,
             is_header: bool,
             vertical_align: u8, // 0=top, 1=center, 2=bottom
         }
 
         let mut parsed_rows: Vec<Vec<ParsedCell>> = Vec::new();
+
+        // 태그 style 의 글자색 선언. 읽을 수 없는 값은 바깥 색을 그대로 둔다.
+        fn color_css(html: &str) -> Option<String> {
+            let open_tag = &html[..html.find('>').map_or(html.len(), |end| end + 1)];
+            let style = parse_inline_style(open_tag).to_lowercase();
+            let value = parse_css_value(&style, "color")?;
+            css_color_to_hwp_bgr(&value)?;
+            Some(format!("color:{value}"))
+        }
+        let table_color = color_css(table_html);
 
         // `<table border="1">` 은 CSS 없이도 칸마다 1px 실선을 그린다 (HTML 표 속성).
         // 칸의 `border` CSS 가 있으면 그 값이 이긴다.
@@ -51,6 +63,7 @@ impl DocumentCore {
             let tr_end = find_closing_tag(table_html, tr_abs, "tr");
             let tr_inner = &table_html[tr_abs..tr_end.min(table_html.len())];
             let tr_inner_lower = tr_inner.to_lowercase();
+            let row_color = color_css(tr_inner).or_else(|| table_color.clone());
 
             let mut row_cells: Vec<ParsedCell> = Vec::new();
 
@@ -160,6 +173,9 @@ impl DocumentCore {
                         border_styles,
                         background_color,
                         content_html,
+                        text_color_css: color_css(tag_str)
+                            .or_else(|| row_color.clone())
+                            .unwrap_or_default(),
                         is_header: is_th,
                         vertical_align,
                     });
@@ -392,11 +408,17 @@ impl DocumentCore {
                 let inner_width = cell_width.saturating_sub(
                     table_padding.left.max(0) as u32 + table_padding.right.max(0) as u32,
                 );
+                // 칸에 색이 없으면 바깥 표에서 이어받은 색이 남는다(중첩 표).
+                let outer_color = self.html_inherited_color.clone();
+                if !pc.text_color_css.is_empty() {
+                    self.html_inherited_color = pc.text_color_css.clone();
+                }
                 let parsed = self.parse_html_to_paragraphs_at_depth(
                     &pc.content_html,
                     depth + 1,
                     inner_width,
                 );
+                self.html_inherited_color = outer_color;
                 if parsed.is_empty()
                     || parsed
                         .iter()
@@ -609,15 +631,11 @@ impl DocumentCore {
             .map(|r| cells.iter().filter(|c| c.row == r).count() as i16)
             .collect();
 
-        // 표 전체 기본 BorderFill: 정상 파일에서 모든 표가 border_fill_id=3 사용
-        // border_fill_id는 1-based (DocInfo.border_fills 인덱스 + 1)
-        let table_border_fill_id = if self.document.doc_info.border_fills.len() >= 3 {
-            3u16
-        } else if !self.document.doc_info.border_fills.is_empty() {
-            1u16
-        } else {
-            0u16
-        };
+        // 표 전체 BorderFill 은 선도 채우기도 없다. 선과 배경은 칸이 갖는다.
+        // 정해진 번호(3)를 빌리면, 목록이 짧은 문서에서는 방금 만든 첫 칸의 것이 3 번이 되어
+        // 그 배경색이 표 전체에 칠해진다.
+        let table_border_fill_id =
+            self.create_border_fill_from_css(&[0.0; 4], &[0; 4], &[0; 4], None);
 
         // raw_table_record_attr: 정상 파일 패턴 기반 (DIFF-5 수정)
         // bit 1: 셀 분리 금지 (항상 설정), bit 2: repeat_header
