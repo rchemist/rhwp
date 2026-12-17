@@ -12,6 +12,7 @@ import type { AiToolCall, AiToolDef, AiToolResult } from '../provider/types.ts';
 import { validateToolInput, type ToolSchema } from './schema-validate.ts';
 import { cleanDocumentText, wrapDocumentContent } from './untrusted.ts';
 import { listCharts } from './write-tools.ts';
+import { findHeadingBreaks, HEADING_BREAK_SCHEMA } from './heading-breaks.ts';
 import { findTableBreaks, TABLE_BREAK_SCHEMA, type TableBreakReader } from './table-breaks.ts';
 import { NO_DOCUMENT_MESSAGE, isDocumentReleased, type ToolFailure, type ToolOutcome } from './tool-execution.ts';
 
@@ -409,6 +410,15 @@ const READ_TOOLS: readonly ReadTool[] = [
       + 'Fix by setting the table to break between rows or moving it to the next page, then check again.',
     schema: TABLE_BREAK_SCHEMA,
     run: (host) => host.read((doc) => ({ findings: findTableBreaks(doc) })),
+  },
+  {
+    name: 'check_heading_breaks',
+    description: 'Find headings (outline or heading styles, or paragraphs kept with the next one) left alone as the '
+      + 'last line of a page while the text they introduce starts on the next page, with 1-based page numbers. '
+      + 'Empty findings mean none was found. Fix with format_paragraph keepWithNext:true on the heading (or '
+      + 'pageBreakBefore:true to start the section on a new page), then check again.',
+    schema: HEADING_BREAK_SCHEMA,
+    run: (host) => host.read((doc) => ({ findings: findHeadingBreaks(doc) })),
   },
 ];
 

@@ -71,7 +71,7 @@ const call = (name: string, input: unknown = {}) => ({ id: 'c1', name, input });
 test('읽기 도구 목록은 이름 순서가 고정이며 모든 schema 가 닫혀 있다', () => {
   assert.deepEqual(READ_TOOL_DEFS.map((t) => t.name), [
     'get_document_info', 'get_outline', 'read_page_text', 'read_paragraphs',
-    'search_text', 'get_selection', 'list_fields', 'list_charts', 'check_table_breaks',
+    'search_text', 'get_selection', 'list_fields', 'list_charts', 'check_table_breaks', 'check_heading_breaks',
   ]);
   for (const tool of READ_TOOL_DEFS) {
     assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
@@ -235,4 +235,37 @@ test('check_table_breaks: 머리 행만 쪽 아래에 남거나 행이 두 쪽�
   assert.match(findings[0].message, /page 1/);
   // 표 점검 질의가 없는 문서 읽기 면은 빈 결과.
   assert.deepEqual(unwrap(executeReadTool(host(), call('check_table_breaks'), BOUNDARY).content).findings, []);
+});
+
+test('check_heading_breaks: 쪽 맨 아래에 제목만 남으면 쪽 번호와 함께 알리고, 이어지거나 표가 맨 아래면 알리지 않는다', () => {
+  const body = (para: number, y: number, text = `문단${para}`) => ({ text, secIdx: 0, paraIdx: para, y, h: 20 });
+  const cell = (y: number) => ({ text: '칸', secIdx: 0, parentParaIdx: 4, y, h: 20, cellPath: [{ controlIndex: 0, cellIndex: 0, cellParaIndex: 0 }] });
+  const pages: Record<number, unknown[]> = {
+    0: [body(1, 100), body(2, 960, '3.2 개발 방법론')],           // 제목(문단 2)이 맨 아래, 다음 쪽은 문단 3부터
+    1: [body(3, 100), body(4, 400), cell(900)],                       // 표가 맨 아래
+    2: [body(5, 100), body(6, 970, '4. 개요')],                       // 제목인데 다음 쪽에서 이어짐
+    3: [body(6, 100, '4. 개요'), body(7, 140)],
+    4: [body(8, 100), body(9, 980, '끝 문단')],                       // 제목이 아님
+    5: [body(10, 100)],
+  };
+  const heading = new Set([2, 6]);
+  const doc = reader({
+    getDocumentInfo: () => JSON.stringify({ pageCount: 6 }),
+    getPageTextLayout: (i) => JSON.stringify({ runs: pages[i] }),
+    getStyleAt: (_s, p) => JSON.stringify({ name: heading.has(p) ? '개요 2' : '바탕글' }),
+    getParaPropertiesAt: () => JSON.stringify({ keepWithNext: false }),
+  });
+  const { findings } = unwrap(executeReadTool(host(doc), call('check_heading_breaks'), BOUNDARY).content);
+  assert.deepEqual(findings.map((f: any) => [f.kind, f.page, f.paragraph, f.text]), [['heading-alone', 1, 2, '3.2 개발 방법론']]);
+  assert.match(findings[0].message, /page 1/);
+  // keepWithNext 만 켠 문단(표 제목 등)도 같다.
+  const keep = reader({
+    getDocumentInfo: () => JSON.stringify({ pageCount: 2 }),
+    getPageTextLayout: (i) => JSON.stringify({ runs: i === 0 ? [body(1, 100), body(2, 960, '<표 1> 제목')] : [body(3, 100)] }),
+    getStyleAt: () => JSON.stringify({ name: '바탕글' }),
+    getParaPropertiesAt: (_s, p) => JSON.stringify({ keepWithNext: p === 2 }),
+  });
+  assert.equal(unwrap(executeReadTool(host(keep), call('check_heading_breaks'), BOUNDARY).content).findings.length, 1);
+  // 질의가 없는 문서 읽기 면은 빈 결과.
+  assert.deepEqual(unwrap(executeReadTool(host(), call('check_heading_breaks'), BOUNDARY).content).findings, []);
 });
