@@ -13,6 +13,7 @@ import { validateToolInput, type ToolSchema } from './schema-validate.ts';
 import { cleanDocumentText, wrapDocumentContent } from './untrusted.ts';
 import { listCharts } from './write-tools.ts';
 import { findHeadingBreaks, HEADING_BREAK_SCHEMA } from './heading-breaks.ts';
+import { findPageLayoutProblems, PAGE_LAYOUT_SCHEMA, type PageLayoutReader } from './page-layout.ts';
 import { findTableBreaks, TABLE_BREAK_SCHEMA, type TableBreakReader } from './table-breaks.ts';
 import { NO_DOCUMENT_MESSAGE, isDocumentReleased, type ToolFailure, type ToolOutcome } from './tool-execution.ts';
 
@@ -81,6 +82,9 @@ export interface DocumentReader {
   getCellInfo?: TableBreakReader['getCellInfo'];
   getCellProperties?: TableBreakReader['getCellProperties'];
   getTableProperties?: TableBreakReader['getTableProperties'];
+  // 쪽 배치 점검(`check_page_layout`)용 — 없으면 그 도구는 빈 결과를 준다.
+  getPageInfo?: PageLayoutReader['getPageInfo'];
+  getPageControlLayout?: PageLayoutReader['getPageControlLayout'];
 }
 
 /** 도구가 쓰는 호스트 표면 — `PluginHost` 의 부분집합. */
@@ -419,6 +423,17 @@ const READ_TOOLS: readonly ReadTool[] = [
       + 'pageBreakBefore:true to start the section on a new page), then check again.',
     schema: HEADING_BREAK_SCHEMA,
     run: (host) => host.read((doc) => ({ findings: findHeadingBreaks(doc) })),
+  },
+  {
+    name: 'check_page_layout',
+    description: 'Find page layout defects from the engine\'s own layout data, with 1-based page numbers: '
+      + '"past-bottom" (a table or text line runs past the bottom of the page body and is cut off), "cell-clip" '
+      + '(text sticks out of its table and is cut off), "blank-bottom" (the lower part of a page body is blank; not '
+      + 'reported for the last page or before a section/page break), "blank-gap" (a large blank band inside the page). '
+      + 'Each finding has top/bottom/pageHeight in px. Empty findings mean none was found. Fix by resizing or '
+      + 'splitting the table, shortening the text, or moving the break, then check again.',
+    schema: PAGE_LAYOUT_SCHEMA,
+    run: (host) => host.read((doc) => ({ findings: findPageLayoutProblems(doc) })),
   },
 ];
 

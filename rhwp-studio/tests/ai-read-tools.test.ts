@@ -72,6 +72,7 @@ test('읽기 도구 목록은 이름 순서가 고정이며 모든 schema 가 �
   assert.deepEqual(READ_TOOL_DEFS.map((t) => t.name), [
     'get_document_info', 'get_outline', 'read_page_text', 'read_paragraphs',
     'search_text', 'get_selection', 'list_fields', 'list_charts', 'check_table_breaks', 'check_heading_breaks',
+    'check_page_layout',
   ]);
   for (const tool of READ_TOOL_DEFS) {
     assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
