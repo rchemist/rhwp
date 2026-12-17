@@ -387,6 +387,7 @@ impl TypesetEngine {
                 &mut st,
                 para_idx,
                 paragraphs,
+                composed,
                 styles,
                 measured_tables,
                 storage,

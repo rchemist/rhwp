@@ -1,4 +1,5 @@
 //! 구역 문단 처리의 keep_heading_with_following_block 단계. 조건·예약·발행 순서를 유지한다.
+use crate::renderer::composer::ComposedParagraph;
 use crate::renderer::typeset::{
     Control, MeasuredTable, PageItem, Paragraph, ResolvedStyleSet, TypesetEngine, TypesetState,
 };
@@ -161,6 +162,7 @@ impl TypesetEngine {
         st: &mut TypesetState,
         para_idx: usize,
         paragraphs: &[Paragraph],
+        composed: &[ComposedParagraph],
         styles: &ResolvedStyleSet,
         measured_tables: &[MeasuredTable],
         storage: &S,
@@ -170,11 +172,38 @@ impl TypesetEngine {
         }
         let style = |p: &Paragraph| styles.para_styles.get(p.para_shape_id as usize);
         let keeps = |p: &Paragraph| style(p).is_some_and(|s| s.keep_with_next);
-        let line_px = |seg: &crate::model::paragraph::LineSeg| {
-            crate::renderer::hwpunit_to_px(
-                seg.line_height.saturating_add(seg.line_spacing),
-                self.dpi,
-            )
+        // 줄 위치 없는 문단(위치 없이 저장된 HWPX, 새로 쓴 글)은 줄 나눔 결과에서 높이를 읽는다.
+        // line_segs 가 비면 높이가 0 이라 제목 뒤 글이 들어갈 자리를 0 으로 잡아 제목만 남았다.
+        let lines_px = |index: usize, take: usize| -> f64 {
+            let Some(p) = paragraphs.get(index) else {
+                return 0.0;
+            };
+            if !p.line_segs.is_empty() {
+                return p
+                    .line_segs
+                    .iter()
+                    .take(take)
+                    .map(|seg| {
+                        crate::renderer::hwpunit_to_px(
+                            seg.line_height.saturating_add(seg.line_spacing),
+                            self.dpi,
+                        )
+                    })
+                    .sum();
+            }
+            let col_w = st
+                .layout
+                .column_areas
+                .get(st.current_column as usize)
+                .map_or(st.layout.body_area.width, |a| a.width);
+            let formatted = self.format_paragraph(p, composed.get(index), styles, Some(col_w));
+            formatted
+                .line_heights
+                .iter()
+                .zip(&formatted.line_spacings)
+                .take(take)
+                .map(|(height, spacing)| height + spacing)
+                .sum()
         };
         let Some(first) = paragraphs.get(para_idx).filter(|p| keeps(p)) else {
             return Ok(());
@@ -192,7 +221,7 @@ impl TypesetEngine {
             }
             let (before, after) =
                 style(p).map_or((0.0, 0.0), |s| (s.spacing_before, s.spacing_after));
-            kept_px += before + after + p.line_segs.iter().map(&line_px).sum::<f64>();
+            kept_px += before + after + lines_px(index, usize::MAX);
             index += 1;
         }
         let Some(next) = paragraphs.get(index) else {
@@ -230,14 +259,21 @@ impl TypesetEngine {
             1
         };
         let follow_px = next_style.map_or(0.0, |s| s.spacing_before)
-            + first_row_px
-                .unwrap_or_else(|| next.line_segs.iter().take(lines).map(&line_px).sum::<f64>());
+            + first_row_px.unwrap_or_else(|| lines_px(index, lines));
 
         let available = st.available_height();
-        let head_px = first.line_segs.iter().map(&line_px).sum::<f64>();
-        // 이 문단조차 안 들어가면 보통의 쪽 나눔이 처리하고, 새 단에도 안 들어갈 무리는 넘기지 않는다.
-        if st.current_height + head_px <= available
-            && st.current_height + kept_px + follow_px > available
+        // 떠 있는 표(글자처럼 취급하지 않는 표)는 흐름 높이를 올리지 않고 띠로만 남는다. 다음 문단은
+        // 그 띠 아래에서 시작하므로, 제목 바로 앞이 그런 표이면 제목은 표 아래에서 놓인다.
+        // 표를 빼고 재면 제목이 쪽 끝에 들어가는 것으로 보여 제목만 남았다.
+        let mut current = st.current_height;
+        for zone in &st.visible_float_exclusions {
+            if current + 0.5 >= zone.top && current < zone.bottom {
+                current = zone.bottom;
+            }
+        }
+        // 제목이 이 쪽에 시작조차 못 하면 보통의 쪽 나눔이 처리하고, 새 단에도 안 들어갈 무리는 넘기지 않는다.
+        if current < available
+            && current + kept_px + follow_px > available
             && kept_px + follow_px <= available
         {
             st.advance_column_or_new_page_with_storage(storage)?;
