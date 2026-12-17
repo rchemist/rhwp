@@ -304,6 +304,34 @@ test('insert_blocks', { skip: !wasmAvailable && 'pkg/ WASM 빌드가 없습니�
     assert.deepEqual([align(2), align(6), align(7)], ['center', 'right', 'left']);
   });
 
+  await t.test('열 너비: 요구사항 번호(SFR-01) 열은 긴 글 열이 많아도 꺾이지 않는다', async () => {
+    const d = await openBlankDocument();
+    const prose = '현행 업무 절차를 분석하고 이용자 요구를 반영하여 통합 관리 기능을 구현하며 변경 이력을 보관한다';
+    const rows = [
+      ['번호', '요구사항 명칭', '요구사항 세부내용', '산출물', '비고 및 대응 방안'],
+      ...['SFR-01', 'SFR-02', 'SFR-10', 'NFR_03.1', 'ISR-004'].map((code, i) =>
+        [code, `통합 관리 기능 ${i}`, prose, `${prose.slice(0, 20)} 보고서`, prose]),
+    ];
+    await prepareWrite(d.host, call({ position: 'end', blocks: [{ type: 'table', rows, header: true }] })).apply();
+    const [table] = tablesOf(d);
+    const widths = firstRow(d, table, 5);
+    const total = widths.reduce((a, b) => a + b, 0);
+    // 가장 긴 코드(NFR_03.1, 8자·대문자)가 한 줄에 드는 폭: 반각 8칸 이상(500씩) + 칸 안 여백.
+    assert.ok(widths[0] >= 8 * 500 + 1020, `${widths}`);
+    assert.ok(widths[0] < total / 4, `번호 열이 지나치게 넓다: ${widths}`);
+    // 엔진이 그린 결과에서도 코드가 한 줄(한 글 조각)로 나온다.
+    const texts = (JSON.parse(d.doc.getPageTextLayout(0)).runs as Array<{ text: string }>).map((run) => run.text);
+    for (const code of ['SFR-01', 'SFR-02', 'SFR-10', 'NFR_03.1', 'ISR-004']) {
+      assert.ok(texts.includes(code), `${code} 이(가) 쪼개졌다: ${texts.filter((x) => /[A-Z]{3}/.test(x))}`);
+    }
+    // 열이 너무 많아 모든 최소 폭이 안 들어가도 코드 열은 지키고, 줄어드는 것은 다른 열이다.
+    const wide = rows.map((row, r) => [...row, ...row.slice(1).map((cell) => `${r ? '추가 ' : ''}${cell}`)]);
+    await prepareWrite(d.host, call({ position: 'end', blocks: [{ type: 'table', rows: wide, header: true }] })).apply();
+    const crowded = firstRow(d, tablesOf(d)[1], 9);
+    assert.ok(crowded[0] >= 8 * 500 + 1020, `${crowded}`);
+    assert.ok(crowded.slice(1).every((width) => width <= crowded[0]), `긴 글 열이 코드 열보다 넓다: ${crowded}`);
+  });
+
   await t.test('표 뒤 제목: 표 아래 바깥 여백을 제목 위 간격만큼 넓힌다', async () => {
     const d = await openBlankDocument();
     const table = { type: 'table', rows: [['a', 'b']] };

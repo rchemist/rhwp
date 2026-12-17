@@ -1620,10 +1620,17 @@ function spaceAfterTables(
   }
 }
 
-/** 반각 기준 글자 폭. 한글·한자·가나·전각 문자는 2 로 센다. */
+/**
+ * 반각 기준 글자 폭. 한글·한자·가나·전각 문자는 2 로 센다. 로마자 대문자와 숫자는 반각 평균보다
+ * 넓게 그려지므로(요구사항 번호 "SFR-01" 이 칸에서 꺾였다) 조금 더 센다.
+ */
 const textWidth = (text: string) => [...text].reduce(
-  (sum, ch) => sum + (/[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60]/.test(ch) ? 2 : 1), 0,
+  (sum, ch) => sum + (/[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60]/.test(ch) ? 2
+    : /[A-Z]/.test(ch) ? 1.3 : /[0-9]/.test(ch) ? 1.1 : 1), 0,
 );
+
+/** 코드처럼 읽히는 낱말: 글자·숫자가 '-', '_', '.' 로 이어진 것(SFR-01, NFR_03.1, v1.2.3). 줄이 꺾이면 뜻이 깨진다. */
+const CODE_TOKEN = /^[\p{L}\p{N}]+(?:[-_.][\p{L}\p{N}]+)+$/u;
 
 /** 열 너비를 재는 값(반각 단위). 칸 좌우 안 여백(1.8mm 씩)은 HWPUNIT. */
 const CELL_PADDING = 1020;
@@ -1634,25 +1641,59 @@ const LABEL_TEXT_MAX = 12;
 /** 긴 글 열이 다른 열을 밀어내지 않게 하는 선호 폭 상한. */
 const COLUMN_TEXT_MAX = 48;
 
-/** 열마다 [줄이 깨지지 않는 최소 폭, 가장 긴 칸이 한 줄이 되는 폭] (HWPUNIT, 안 여백 포함). */
-function columnBounds(rows: readonly (readonly string[])[], header: boolean, fontSize: number): [number, number][] {
+/**
+ * 열마다 [줄이 깨지지 않는 최소 폭, 가장 긴 칸이 한 줄이 되는 폭, 줄여도 안 되는 바닥 폭]
+ * (HWPUNIT, 안 여백 포함). 바닥은 짧은 라벨(한 줄 칸)과 코드 낱말의 폭이다.
+ */
+function columnBounds(
+  rows: readonly (readonly string[])[], header: boolean, fontSize: number,
+): [number, number, number][] {
   const unit = fontSize / 2;
   return rows[0].map((_, col) => {
     let min = COLUMN_TEXT_MIN;
     let max = COLUMN_TEXT_MIN;
+    let floor = COLUMN_TEXT_MIN;
     rows.forEach((row, r) => {
       // 머리 행은 굵게 써서 조금 더 넓다.
       const bold = header && r === 0 ? 1.1 : 1;
       const whole = textWidth(row[col]) * bold;
-      const unbroken = whole <= LABEL_TEXT_MAX * bold
-        ? whole : Math.max(...row[col].split(/\s+/).map(textWidth)) * bold;
-      min = Math.max(min, Math.min(unbroken, COLUMN_TEXT_MAX / 2));
-      max = Math.max(max, Math.min(whole, COLUMN_TEXT_MAX));
+      const words = row[col].split(/\s+/);
+      const unbroken = whole <= LABEL_TEXT_MAX * bold ? whole : Math.max(...words.map(textWidth)) * bold;
+      const code = Math.max(0, ...words.filter((word) => CODE_TOKEN.test(word)).map(textWidth)) * bold;
+      min = Math.max(min, Math.min(Math.max(unbroken, code), Math.max(COLUMN_TEXT_MAX / 2, code)));
+      max = Math.max(max, Math.min(whole, COLUMN_TEXT_MAX), code);
+      floor = Math.max(floor, whole <= LABEL_TEXT_MAX * bold ? whole : 0, code);
     });
     // 반각 반 칸의 여유를 두어 글꼴 차이로 마지막 글자가 넘어가지 않게 한다.
     const pad = CELL_PADDING + unit / 2;
-    return [min * unit + pad, Math.max(min, max) * unit + pad];
+    return [min * unit + pad, Math.max(min, max) * unit + pad, Math.min(min, floor) * unit + pad];
   });
+}
+
+/**
+ * 합이 `total` 을 넘는 열 너비를 줄인다. 가장 넓은 열(긴 글 열)부터 다음으로 넓은 열 수준까지 깎고,
+ * 바닥(`floors`) 아래로는 내리지 않는다. 바닥만으로도 모자라면 바닥 비율로 나눈다.
+ */
+function shrinkWidths(widths: number[], floors: readonly number[], total: number): number[] {
+  const out = [...widths];
+  let excess = out.reduce((a, b) => a + b, 0) - total;
+  while (excess > 1e-6) {
+    const open = out.map((_, i) => i).filter((i) => out[i] > floors[i] + 1e-6);
+    if (open.length === 0) {
+      const floorSum = floors.reduce((a, b) => a + b, 0);
+      return floors.map((floor) => (total * floor) / floorSum);
+    }
+    const top = Math.max(...open.map((i) => out[i]));
+    const widest = open.filter((i) => out[i] > top - 1e-6);
+    const rest = open.filter((i) => !widest.includes(i)).map((i) => out[i]);
+    const target = Math.max(0, ...rest);
+    // 이번에 내릴 수 있는 만큼: 다음 수준까지, 가장 높은 바닥까지, 남은 초과분까지.
+    const lowest = Math.max(target, ...widest.map((i) => floors[i]));
+    const step = Math.min(top - lowest, excess / widest.length);
+    for (const i of widest) out[i] -= step;
+    excess -= step * widest.length;
+  }
+  return out;
 }
 
 /**
@@ -1665,11 +1706,12 @@ function fitColumnWidths(
 ): number[] {
   const bounds = columnBounds(rows, header, fontSize);
   const mins = bounds.map(([min]) => min);
+  const floors = bounds.map(([, , floor]) => floor);
   const minSum = mins.reduce((a, b) => a + b, 0);
   if (given) {
     const sum = given.reduce((a, b) => a + b, 0);
     const widths = given.map((ratio) => (total * ratio) / sum);
-    if (minSum > total) return widths;
+    if (minSum > total) return shrinkWidths(widths.map((width, i) => Math.max(width, floors[i])), floors, total);
     const short = widths.reduce((acc, width, i) => acc + Math.max(0, mins[i] - width), 0);
     if (short === 0) return widths;
     const spare = widths.reduce((acc, width, i) => acc + Math.max(0, width - mins[i]), 0);
@@ -1678,7 +1720,7 @@ function fitColumnWidths(
   const maxes = bounds.map(([, max]) => max);
   const maxSum = maxes.reduce((a, b) => a + b, 0);
   if (maxSum <= total) return maxes.map((max) => (total * max) / maxSum);
-  if (minSum >= total) return mins.map((min) => (total * min) / minSum);
+  if (minSum >= total) return shrinkWidths(mins, floors, total);
   const share = (total - minSum) / (maxSum - minSum);
   return mins.map((min, i) => min + (maxes[i] - min) * share);
 }
