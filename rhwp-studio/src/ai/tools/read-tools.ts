@@ -12,6 +12,7 @@ import type { AiToolCall, AiToolDef, AiToolResult } from '../provider/types.ts';
 import { validateToolInput, type ToolSchema } from './schema-validate.ts';
 import { cleanDocumentText, wrapDocumentContent } from './untrusted.ts';
 import { listCharts } from './write-tools.ts';
+import { findTableBreaks, TABLE_BREAK_SCHEMA, type TableBreakReader } from './table-breaks.ts';
 import { NO_DOCUMENT_MESSAGE, isDocumentReleased, type ToolFailure, type ToolOutcome } from './tool-execution.ts';
 
 /** 한 결과에 담는 문서 텍스트 글자 수 상한 */
@@ -74,6 +75,11 @@ export interface DocumentReader {
     section: number, parentPara: number, controlIndex: number, cellIndex: number, cellPara: number,
   ): number;
   getChartDataByIndex(index: number): string;
+  // 표 쪽 나눔 점검(`check_table_breaks`)용 — 없으면 그 도구는 빈 결과를 준다.
+  getTableDimensions?: TableBreakReader['getTableDimensions'];
+  getCellInfo?: TableBreakReader['getCellInfo'];
+  getCellProperties?: TableBreakReader['getCellProperties'];
+  getTableProperties?: TableBreakReader['getTableProperties'];
 }
 
 /** 도구가 쓰는 호스트 표면 — `PluginHost` 의 부분집합. */
@@ -394,6 +400,15 @@ const READ_TOOLS: readonly ReadTool[] = [
       + 'with its values). Use before set_chart_data.',
     schema: NO_INPUT,
     run: (host) => host.read((doc) => ({ charts: listCharts(doc) })),
+  },
+  {
+    name: 'check_table_breaks',
+    description: 'Find tables that break badly across pages, with 1-based page numbers: "header-alone" (only the '
+      + 'repeated header row(s) are left at the bottom of a page, the body starts on the next) and "row-split" '
+      + '(one row is cut through the middle of its cells across two pages). Empty findings mean none was found. '
+      + 'Fix by setting the table to break between rows or moving it to the next page, then check again.',
+    schema: TABLE_BREAK_SCHEMA,
+    run: (host) => host.read((doc) => ({ findings: findTableBreaks(doc) })),
   },
 ];
 

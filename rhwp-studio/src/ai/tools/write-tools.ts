@@ -1693,7 +1693,7 @@ function defaultAlign(rows: readonly (readonly string[])[], header: boolean, col
 }
 
 /**
- * 새 표의 기본값: 칸 단위로 쪽을 나누고(HWPX CELL) 머리 행을 되풀이하며, 쪽 영역 안에 두고,
+ * 새 표의 기본값: 행 경계에서만 쪽을 나누고(셀 단위로 나눔, HWPX TABLE — 행이 칸 한가운데서 잘리지 않는다) 머리 행을 되풀이하며, 쪽 영역 안에 두고,
  * 표 아래에 한 줄쯤 띄운다(자리차지 표 뒤 문단의 '문단 위 간격'은 한/글처럼 표에 흡수된다).
  */
 function applyNewTableDefaults(
@@ -1702,7 +1702,7 @@ function applyNewTableDefaults(
 ): void {
   const fontSize = styleProps(doc, body.id).charProps.fontSize as number;
   ok(doc.setTableProperties(section, paragraph, control, JSON.stringify({
-    pageBreak: 2, repeatHeader: header, restrictInPage: true, outerBottom: fontSize,
+    pageBreak: 1, repeatHeader: header, restrictInPage: true, outerBottom: fontSize,
   })), 'setTableProperties');
   if (!header) return;
   for (let cell = 0; cell < columns; cell += 1) {

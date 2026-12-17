@@ -218,7 +218,7 @@ test('insert_blocks', { skip: !wasmAvailable && 'pkg/ WASM 빌드가 없습니�
     assert.deepEqual(['앞', '뒤', '그 뒤', '다음 호출'].map(before), [0, 2000, 0, 2000]);
   });
 
-  await t.test('새 표: 칸 단위 쪽 나눔·머리 행 반복·쪽 영역 제한·아래 여백, 열 너비는 글 길이로', async () => {
+  await t.test('새 표: 행 단위 쪽 나눔(행 한가운데서 안 자름)·머리 행 반복·쪽 영역 제한·아래 여백, 열 너비는 글 길이로', async () => {
     const d = await openBlankDocument();
     await prepareWrite(d.host, call({ position: 'end', blocks: [
       { type: 'table', header: true, rows: [['대상', '기대 효과'], ['이용자', '회원증 하나로 스무 개 도서관을 이용합니다']] },
@@ -231,8 +231,8 @@ test('insert_blocks', { skip: !wasmAvailable && 'pkg/ WASM 빌드가 없습니�
       const props = JSON.parse(d.doc.getTableProperties(0, paragraph, control));
       return [props.pageBreak, props.repeatHeader, props.restrictInPage, props.outerBottom];
     };
-    assert.deepEqual(look(tables[0]), [2, true, true, 1000]);
-    assert.deepEqual(look(tables[1]), [2, false, true, 1000]);
+    assert.deepEqual(look(tables[0]), [1, true, true, 1000]);
+    assert.deepEqual(look(tables[1]), [1, false, true, 1000]);
     const cell = ([paragraph, control]: number[], index: number) =>
       JSON.parse(d.doc.getCellProperties(0, paragraph, control, index));
     assert.deepEqual([0, 1, 2, 3].map((index) => cell(tables[0], index).isHeader), [true, true, false, false]);

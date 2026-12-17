@@ -71,7 +71,7 @@ const call = (name: string, input: unknown = {}) => ({ id: 'c1', name, input });
 test('읽기 도구 목록은 이름 순서가 고정이며 모든 schema 가 닫혀 있다', () => {
   assert.deepEqual(READ_TOOL_DEFS.map((t) => t.name), [
     'get_document_info', 'get_outline', 'read_page_text', 'read_paragraphs',
-    'search_text', 'get_selection', 'list_fields', 'list_charts',
+    'search_text', 'get_selection', 'list_fields', 'list_charts', 'check_table_breaks',
   ]);
   for (const tool of READ_TOOL_DEFS) {
     assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
@@ -216,4 +216,23 @@ test('쪽 글은 표 칸까지 읽는 순서로 잇고, 칸에 들어설 때만 
     '[table 3 / cell 0] 다른 표',
     '본문 뒤',
   ].join('\n'));
+});
+
+test('check_table_breaks: 머리 행만 쪽 아래에 남거나 행이 두 쪽에 걸리면 쪽 번호와 함께 알린다', () => {
+  const run = (cell: number) => ({ text: `칸${cell}`, secIdx: 0, parentParaIdx: 3, cellPath: [{ controlIndex: 0, cellIndex: cell, cellParaIndex: 0 }] });
+  // 칸 0·1 = 머리 행(0행), 칸 2·3 = 1행, 칸 4·5 = 2행.
+  const pages: Record<number, number[]> = { 0: [0, 1], 1: [0, 1, 2, 3, 4], 2: [0, 1, 4, 5] };
+  const doc = reader({
+    getDocumentInfo: () => JSON.stringify({ pageCount: 3 }),
+    getPageTextLayout: (i) => JSON.stringify({ runs: pages[i].map(run) }),
+    getTableDimensions: () => JSON.stringify({ cellCount: 6 }),
+    getCellInfo: (_s, _p, _c, cell) => JSON.stringify({ row: Math.floor(cell / 2), rowSpan: 1 }),
+    getCellProperties: (_s, _p, _c, cell) => JSON.stringify({ isHeader: cell < 2 }),
+    getTableProperties: () => JSON.stringify({ repeatHeader: true }),
+  });
+  const { findings } = unwrap(executeReadTool(host(doc), call('check_table_breaks'), BOUNDARY).content);
+  assert.deepEqual(findings.map((f: any) => [f.kind, f.page, f.rows]), [['header-alone', 1, [0]], ['row-split', 2, [2]]]);
+  assert.match(findings[0].message, /page 1/);
+  // 표 점검 질의가 없는 문서 읽기 면은 빈 결과.
+  assert.deepEqual(unwrap(executeReadTool(host(), call('check_table_breaks'), BOUNDARY).content).findings, []);
 });

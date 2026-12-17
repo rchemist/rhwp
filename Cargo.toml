@@ -620,3 +620,7 @@ codegen-units = 16
 
 [package.metadata.docs.rs]
 targets = ["x86_64-unknown-linux-gnu", "wasm32-unknown-unknown"]
+
+[[test]]
+name = "table_split_header_and_row_rules"
+path = "tests/cases/table_split_header_and_row_rules.rs"

@@ -1133,6 +1133,38 @@ impl TypesetEngine {
                 .unwrap_or(0.0)
                 .max(cut_row_h.first().copied().unwrap_or(0.0))
         };
+        // 되풀이되는 제목 행은 본문 첫 단위와 한 몸이다 — 다음 조각이 같은 제목 행을 다시 그리므로
+        // 제목 행만 쪽 끝에 남으면 그 조각은 제목만 두 번 나오는 빈 조각이다. 첫 단위 높이를
+        // 제목 행 + 본문 첫 행(묶음)으로 재서 이월 판정이 한 몸으로 본다.
+        // 한/글이 저장한 줄 배치가 있는 표(편집한 문서의 원래 표 포함)는 그 배치가 정본이라 건드리지
+        // 않는다. 저장 줄이 없는 호스트 — 새로 넣은 표 — 만 해당한다.
+        let unstored_layout =
+            para.line_segs.is_empty() || para.line_segs.iter().any(is_synthetic_line_seg);
+        let (split_unit_h, header_unit_h) = {
+            let header_rows = if unstored_layout && row_geometry_table.repeat_header {
+                row_geometry_table.leading_header_rows().len()
+            } else {
+                0
+            };
+            if header_rows > 0 && header_rows < row_count && split_unit_h > 0.0 {
+                let (_, body_end, _) = mt.row_block_for(header_rows);
+                let mut sum = 0.0;
+                for r in 0..body_end.min(row_count) {
+                    if r > 0 {
+                        sum += cs;
+                    }
+                    sum += mt
+                        .row_heights
+                        .get(r)
+                        .copied()
+                        .unwrap_or(0.0)
+                        .max(cut_row_h.get(r).copied().unwrap_or(0.0));
+                }
+                (split_unit_h.max(sum), Some(sum))
+            } else {
+                (split_unit_h, None)
+            }
+        };
         // CellBreak keeps a single cell's measured contents together even when
         // they exceed a fresh page. The ordinary first-row deferral moves that
         // unit once and the scanner then emits the whole row; paint owns the
@@ -1147,6 +1179,10 @@ impl TypesetEngine {
                 .first()
                 .is_some_and(|&height| height > fresh_row_budget);
         let can_intra_split = can_intra_split && !keep_oversized_cell;
+        // 제목 행 + 본문 첫 행이 새 쪽에는 들어가는데 이 쪽에는 안 들면, 줄 단위로 자를 수 있는
+        // 표(값 2)도 제목 행만 남기지 않고 표를 다음 쪽으로 넘긴다.
+        let header_unit_moves_whole =
+            header_unit_h.is_some_and(|height| height <= fresh_row_budget + 0.5);
         // [#8081] 이월 판정에서 표 자신의 각주 예약을 되돌릴지. 한/글은 각주를 앵커 줄과
         // 함께 옮긴다 — 첫 단위(위 `split_unit_h`) 안에 각주 앵커가 하나도 없으면 그 각주는
         // 이 쪽에 오지 않으므로, 표 전체 각주를 미리 뺀 잔여로 첫 단위를 이월하지 않는다.
@@ -1508,6 +1544,7 @@ impl TypesetEngine {
             }
             if keep_oversized_cell
                 || stored_page_top_tac_table
+                || header_unit_moves_whole
                 || (!first_row_splittable && !first_row_force_splittable)
                 || (remaining_on_page_for_first_unit < min_content && !opening_unit_fits_here)
                 || multirow_clean_defer
