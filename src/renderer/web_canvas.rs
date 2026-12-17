@@ -12,6 +12,7 @@ mod cubic_reduction;
 mod glyph_outline;
 #[cfg(target_arch = "wasm32")]
 mod image_coverage;
+pub(crate) mod image_load;
 #[cfg(target_arch = "wasm32")]
 mod image_reduction;
 #[cfg(target_arch = "wasm32")]
@@ -3781,6 +3782,7 @@ impl Renderer for WebCanvasRenderer {
                 // 캐시 크기 제한 (최대 200개)
                 if c.len() > 200 {
                     c.clear();
+                    image_load::clear_pending();
                 }
                 c.insert(key, img.clone());
             });
@@ -3803,8 +3805,11 @@ impl Renderer for WebCanvasRenderer {
                     .ctx
                     .draw_image_with_html_image_element_and_dw_and_dh(&img, x, y, w, h);
             }
-            // 아직 로드되지 않은 경우: 캐시에 저장되었으므로
-            // 재렌더링 시 캐시에서 로드 완료된 이미지를 즉시 사용한다.
+            // 아직 로드되지 않은 경우: 캐시에 저장되었으므로 재렌더링 때 쓴다.
+            // 호스트가 콜백을 등록했으면 로드 직후 다시 그리도록 알린다.
+            else {
+                image_load::watch(&img, key);
+            }
         } else {
             // Image 생성 실패 시 플레이스홀더
             self.ctx.set_fill_style_str("#eeeeee");

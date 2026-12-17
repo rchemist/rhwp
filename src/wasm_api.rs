@@ -11778,6 +11778,15 @@ impl HwpDocument {
 
 // ─── 독립 함수 (문서 로드 없이 사용 가능) ───────────────
 
+/// 캔버스 렌더에서 새 그림이 아직 디코드되지 않아 그리지 못했을 때,
+/// 로드가 끝나면 한 번 불릴 콜백을 등록한다. 콜백 안에서 페이지를 다시 그리면 된다.
+/// `null`/`undefined`로 해제한다.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(js_name = setImageLoadedCallback)]
+pub fn set_image_loaded_callback(callback: Option<js_sys::Function>) {
+    crate::renderer::web_canvas::image_load::set_callback(callback);
+}
+
 /// HWP 파일에서 썸네일 이미지만 경량 추출 (전체 파싱 없이)
 ///
 /// 반환: JSON `{ "format": "png"|"gif", "base64": "...", "width": N, "height": N }`
