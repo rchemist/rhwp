@@ -2016,11 +2016,8 @@ fn measure_char_width_embedded_decision_for_font<'a>(
         family: font_metrics_data::intern_static(font_family),
         char_key: c,
         flags,
-        primary_whole: {
-            let whole = primary.as_ptr() == font_family.as_ptr()
-                && primary.len() == font_family.len();
-            whole
-        },
+        primary_whole: primary.as_ptr() == font_family.as_ptr()
+            && primary.len() == font_family.len(),
         em,
         width_source: decision.width_source,
         character_match: decision.character_match,
