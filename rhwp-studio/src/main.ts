@@ -118,6 +118,7 @@ import { CENTER_ZOOM_ANCHOR } from '@/view/zoom-anchor';
 import { withBusyCursor } from '@/view/busy-cursor';
 import { formatPageIndicator } from '@/view/page-indicator';
 import { installEmbedRuntime } from '@/embed/runtime';
+import { assertStudioInitialized, initializeWasmWithRetry } from '@/core/studio-init';
 import { trustedAppHandshakeFromLocation } from '@/embed/protocol';
 import { HostPasswordSave } from '@/embed/host-password-save';
 import { PasswordSaveError } from '../../npm/editor/password-save-contract.js';
@@ -711,7 +712,7 @@ async function initialize(): Promise<void> {
       : '웹폰트 로딩 중...';
     await loadWebFonts([], undefined, extensionViewerSettings);  // CSS @font-face 등록 + CRITICAL 폰트만 로드
     msg.textContent = 'WASM 로딩 중...';
-    await wasm.initialize();
+    await initializeWasmWithRetry(() => wasm.initialize());
     if (import.meta.env.DEV) {
       initRhwpDev(wasm);
     }
@@ -2621,6 +2622,7 @@ installEmbedRuntime({
     ...(__RHWP_AGENT_TOOLS__ ? { agentTools: createAgentToolHandlers() } : {}),
     async ready() {
       await initPromise;
+      assertStudioInitialized(rendererInitializationError);
       return true;
     },
     async loadFile(data, fileName, skipUnsavedGuard, suppressDialogs) {

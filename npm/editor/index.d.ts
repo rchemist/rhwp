@@ -678,6 +678,8 @@ export declare function createEditor(
  *
  * `createEditor` 의 상위 집합입니다. 컨테이너 이동은 지원하지 않습니다 — iframe 을 DOM
  * 이동시키면 브라우저가 문서를 재로드하므로, 옮기려면 `destroy()` 후 다시 만듭니다.
+ *
+ * studio가 초기화(wasm 등)에 실패하면 `code: 'STUDIO_INIT_FAILED'`와 원인을 담은 오류로 거절합니다.
  */
 export declare function createStudio(
   container: string | HTMLElement,

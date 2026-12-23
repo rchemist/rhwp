@@ -185,7 +185,9 @@ export class RhwpEditor {
       try {
         const result = await this._request('ready');
         if (result) return;
-      } catch {
+      } catch (error) {
+        // studio가 초기화에 실패했다고 답하면 다시 물어도 같다 — 원인을 그대로 올린다.
+        if (error?.code === 'STUDIO_INIT_FAILED') throw error;
         // 아직 준비 안 됨 — 재시도
       }
       await new Promise((r) => setTimeout(r, 500));
