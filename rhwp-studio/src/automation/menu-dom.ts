@@ -27,6 +27,12 @@ function labelOf(el: Element): string {
   return (label?.textContent ?? el.textContent ?? '').trim();
 }
 
+/** `data-cmd` 밖의 `data-*` 값 — 메뉴를 누를 때 `MenuBar` 가 커맨드에 넘기는 인자와 같다. */
+function paramsOf(el: Element): Record<string, string> | undefined {
+  const entries = Object.entries((el as HTMLElement).dataset).filter(([key]) => key !== 'cmd');
+  return entries.length ? (Object.fromEntries(entries) as Record<string, string>) : undefined;
+}
+
 function readItems(container: Element, isEnabled: (id: string) => boolean): MenuItemNode[] {
   const nodes: MenuItemNode[] = [];
   for (const el of Array.from(container.children)) {
@@ -38,20 +44,26 @@ function readItems(container: Element, isEnabled: (id: string) => boolean): Menu
     }
     if (el.classList.contains(SUB.slice(1))) {
       const body = el.querySelector(SUB_PANEL);
+      const submenu = body ? readItems(body, isEnabled) : [];
       nodes.push({
         label: labelOf(el),
-        // 서브메뉴 컨테이너 자체는 커맨드가 아니다. 활성은 하위에 살아 있는 항목이 있는지로 본다.
-        enabled: !el.classList.contains('disabled'),
-        submenu: body ? readItems(body, isEnabled) : [],
+        // 서브메뉴 컨테이너 자체는 커맨드가 아니다. 마크업의 `disabled` 클래스는 드롭다운이 열릴 때만
+        // 갱신되므로, 하위에 살아 있는 항목이 있는지로 본다.
+        enabled: submenu.some((item) => item.enabled),
+        submenu,
       });
       continue;
     }
     if (!el.classList.contains(ITEM.slice(1))) continue;
 
     const commandId = (el as HTMLElement).dataset.cmd;
+    const params = paramsOf(el);
     nodes.push({
       commandId,
       label: labelOf(el),
+      ...(params ? { params } : {}),
+      // 같은 이름의 항목을 굵은 글씨(`<b>`)로 구별하는 자리가 있다(머리말·꼬리말 마당).
+      ...(el.querySelector(`${LABEL} b`) ? { bold: true } : {}),
       // 마크업의 `disabled` 클래스는 드롭다운이 열릴 때만 갱신된다. 커맨드가 있으면 레지스트리
       // 판정을 그대로 쓰고, 없으면(구분선·안내 문구) 마크업을 따른다.
       enabled: commandId ? isEnabled(commandId) : !el.classList.contains('disabled'),

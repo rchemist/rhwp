@@ -50,6 +50,10 @@ export interface MenuItemNode {
   submenu?: MenuItemNode[];
   /** 켜짐 상태인 토글 항목(조판 부호·격자 보기 등, 메뉴의 `.active`). 켜졌을 때만 true로 온다 */
   checked?: boolean;
+  /** 항목의 `data-*` 값(`data-cmd` 제외). `commands.execute(commandId, params)` 에 그대로 넘긴다 */
+  params?: Record<string, string>;
+  /** 이름이 같은 항목과 구별되도록 메뉴에서 굵게 그린 항목. 그럴 때만 true로 온다 */
+  bold?: boolean;
   /** 구분선(`.md-sep`). 이때 label은 빈 문자열, enabled는 false다 */
   separator?: boolean;
 }
