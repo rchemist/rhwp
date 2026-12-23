@@ -31,6 +31,12 @@ const withAi = process.env.RHWP_WITHOUT_AI !== '1';
  * 이면 처리기와 도구 청크가 tree-shake 된다.
  */
 const withAgentTools = process.env.RHWP_WITHOUT_AGENT_TOOLS !== '1';
+/**
+ * PWA(service worker·웹 앱 manifest) 포함 여부. 앱 번들 안에 심는 빌드는 `RHWP_WITHOUT_PWA=1` 로
+ * 뺀다 — worker 가 남아 있으면 앱을 올려도 처음 캐시한 studio 가 계속 나온다(커스텀 스킴
+ * origin 의 WebView2 는 `sw.js` 갱신 요청을 받지 못한다).
+ */
+const withPwa = process.env.RHWP_WITHOUT_PWA !== '1';
 const desktopPublicDir = process.env.RHWP_DESKTOP_PUBLIC_DIR;
 
 export default defineConfig({
@@ -155,7 +161,7 @@ export default defineConfig({
         });
       },
     },
-    desktopPublicDir ? null : VitePWA({
+    desktopPublicDir || !withPwa ? null : VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'icons/*.png'],
       manifest: {
