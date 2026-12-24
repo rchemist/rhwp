@@ -898,6 +898,15 @@ impl TypesetEngine {
                 measured_tables,
                 storage,
             )?;
+            self.keep_with_next_paragraph_with_storage(
+                st,
+                para_idx,
+                paragraphs,
+                composed,
+                styles,
+                measured_tables,
+                storage,
+            )?;
 
             let absorbed_opening_blank =
                 super::paragraph::stored_lines::stored_blank_prefix_fits_reduced_frame(

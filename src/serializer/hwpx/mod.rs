@@ -133,6 +133,10 @@ fn hwpx_preview_text(doc: &Document) -> Option<Vec<u8>> {
     use crate::model::document::{body_text_signature, preview_text_is_current};
 
     let stored = doc.hwpx_aux_entry("Preview/PrvText.txt")?;
+    // 구역이 하나도 없는 모델은 견줄 본문이 없다 — 원본 바이트를 그대로 둔다.
+    if doc.sections.is_empty() {
+        return Some(stored.to_vec());
+    }
     let text = std::str::from_utf8(stored).unwrap_or("");
     if preview_text_is_current(text, &body_text_signature(doc)) {
         return Some(stored.to_vec());
