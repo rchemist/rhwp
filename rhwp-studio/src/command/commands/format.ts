@@ -255,8 +255,9 @@ export const formatCommands: CommandDef[] = [
       if (!ih) return;
       const charProps = ih.getCharProperties();
       // 대화상자 열기 전 선택 범위를 저장 (대화상자 조작 중 선택이 풀릴 수 있음)
-      const savedSel = ih.getSelection();
-      if (!savedSel) return;
+      // 셀 블록과 캐럿은 텍스트 범위가 없다. 적용할 때 고른 칸이나 다음 입력 글자를 대상으로 한다.
+      if (!ih.canApplyCharProps()) return;
+      const savedSel = !ih.isInCellSelectionMode() && ih.hasSelection() ? ih.getSelection() : null;
       const dialog = new CharShapeDialog(services.wasm, services.eventBus);
       dialog.onApply = (mods) => {
         // fontName → fontId 변환 (WASM parse_char_shape_mods는 fontId만 인식)
@@ -265,7 +266,8 @@ export const formatCommands: CommandDef[] = [
           if (fontId >= 0) mods.fontId = fontId;
           delete mods.fontName;
         }
-        ih.applyCharPropsToRange(savedSel.start, savedSel.end, mods);
+        if (savedSel) ih.applyCharPropsToRange(savedSel.start, savedSel.end, mods);
+        else ih.applyCharPropsAtCursor(mods);
       };
       dialog.onClose = () => ih.focus();
       dialog.show(charProps);

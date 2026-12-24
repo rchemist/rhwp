@@ -6499,6 +6499,17 @@ export class InputHandler {
     }
   }
 
+  /** 지금 자리에서 글자 서식을 바꿀 수 있는지. 머리말·꼬리말은 선택이 있어야 하고 각주는 아직 지원하지 않는다. */
+  canApplyCharProps(): boolean {
+    if (this.cursor.isInHeaderFooter()) return this.getNonEmptyHeaderFooterSelection() !== null;
+    return !this.cursor.isInFootnote();
+  }
+
+  /** 셀 블록이나 선택 범위에 글자 서식을 적용한다. 선택이 없으면 다음 입력 글자에 예약한다 (커맨드 시스템용) */
+  applyCharPropsAtCursor(props: Partial<CharProperties>): void {
+    this.applyCharFormat(props);
+  }
+
   /** 커서 위치 문단에 문단 서식을 적용한다 (커맨드 시스템용) */
   applyParaPropsAtCursor(props: Partial<ParaProperties>): void {
     this.applyParaFormat(props as Record<string, unknown>);
