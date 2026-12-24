@@ -70,11 +70,17 @@ export async function applyProposal(
 }
 
 /** 쓰기 결과 — 모델이 읽는다. 문서에서 온 글은 경계로 감싼다. `apply` 뒤에 부른다. */
-export function proposalContent(proposal: WriteProposal, boundaryId: string, applied: boolean): string {
+export function proposalContent(
+  proposal: WriteProposal,
+  boundaryId: string,
+  applied: boolean,
+  layoutWarnings: readonly unknown[] = [],
+): string {
   return wrapDocumentContent({
     applied,
     location: proposal.location,
     newText: proposal.inserted,
     ...(proposal.note ? { note: proposal.note } : {}),
+    ...(layoutWarnings.length ? { layoutWarnings } : {}),
   }, boundaryId);
 }

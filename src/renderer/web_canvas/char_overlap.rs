@@ -1,5 +1,5 @@
 //! 공통 글자겹침 배치와 반전형의 투명 레이어 합성.
-use super::{HtmlCanvasElement, JsCast, TextRunNode, WebCanvasRenderer};
+use super::{TextRunNode, WebCanvasRenderer};
 use crate::renderer::render_tree::BoundingBox;
 
 impl WebCanvasRenderer {
@@ -11,7 +11,7 @@ impl WebCanvasRenderer {
         let Some(plan) = crate::renderer::char_overlap::project(run, *bbox) else {
             return false;
         };
-        self.save_tracked();
+        self.ctx.save();
         if run.rotation != 0.0 {
             let (x, y) = (bbox.x + bbox.width / 2.0, bbox.y + bbox.height / 2.0);
             let _ = self.ctx.translate(x, y);
@@ -26,16 +26,8 @@ impl WebCanvasRenderer {
                 self.render_text_run(&glyph.bbox, &glyph.run);
             }
         } else {
-            let Some(document) = web_sys::window().and_then(|w| w.document()) else {
-                self.restore_tracked();
-                return false;
-            };
-            let Some(canvas) = document
-                .create_element("canvas")
-                .ok()
-                .and_then(|c| c.dyn_into::<HtmlCanvasElement>().ok())
-            else {
-                self.restore_tracked();
+            let Some(canvas) = super::scratch_canvas() else {
+                self.ctx.restore();
                 return false;
             };
             let b = plan.bounds;
@@ -43,7 +35,7 @@ impl WebCanvasRenderer {
             canvas.set_width((b.width * scale).ceil() as u32 + 2);
             canvas.set_height((b.height * scale).ceil() as u32 + 2);
             let Ok(mut layer) = WebCanvasRenderer::new(&canvas) else {
-                self.restore_tracked();
+                self.ctx.restore();
                 return false;
             };
             let _ = layer.ctx.scale(scale, scale);
@@ -67,7 +59,7 @@ impl WebCanvasRenderer {
                 f64::from(canvas.height()) / scale,
             );
         }
-        self.restore_tracked();
+        self.ctx.restore();
         true
     }
 }

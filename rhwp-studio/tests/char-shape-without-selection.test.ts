@@ -22,7 +22,7 @@ test('글자 모양 창은 캐럿과 셀 블록에서도 열리고 알맞은 대
     let opened = 0;
     CharShapeDialog.prototype.show = function show(this: { onApply(mods: object): void }) {
       opened++;
-      this.onApply({ fontName: '돋움' });
+      this.onApply({ fontId: 7 });
     };
 
     const at = (charOffset: number) => ({ sectionIndex: 0, paragraphIndex: 0, charOffset });

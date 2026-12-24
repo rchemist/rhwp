@@ -22,7 +22,7 @@ impl WebCanvasRenderer {
         let Some(selected) = selected else {
             return false;
         };
-        self.set_font_tracked(&format!(
+        self.ctx.set_font(&format!(
             "{}{}{:.3}px {}",
             if selected.slanted { "italic " } else { "" },
             if bold { "bold " } else { "" },
