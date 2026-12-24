@@ -184,7 +184,11 @@ pub(crate) fn semantic_fallback_glyph(family: &str, encoded: char) -> Option<(ch
                             let intrinsic_italic = matches!(role, Role::Variable { italic: true })
                                 && character.is_ascii_lowercase();
                             // 빼기 글리프(U+E046)의 의미는 문장용 하이픈이 아닌 U+2212다.
-                            let semantic = if character == '-' { '\u{2212}' } else { character };
+                            let semantic = if character == '-' {
+                                '\u{2212}'
+                            } else {
+                                character
+                            };
                             map.insert(code, (semantic, intrinsic_italic));
                         }
                     }
