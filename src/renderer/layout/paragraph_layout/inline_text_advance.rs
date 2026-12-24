@@ -10,6 +10,14 @@ pub(super) struct StoredLineFrame {
     pub first_x: f64,
     pub continuation_x: f64,
     pub dpi: f64,
+    /// 글자취급 표의 `(컨트롤 번호, 줄에서 차지하는 전진폭)`.
+    pub tables: Vec<(usize, f64)>,
+}
+
+impl StoredLineFrame {
+    fn is_table(&self, control_index: usize) -> bool {
+        self.tables.iter().any(|(index, _)| *index == control_index)
+    }
 }
 
 pub(super) struct InlineTextAdvance {
@@ -60,8 +68,9 @@ impl InlineTextAdvance {
         self.widths[index]
     }
 
-    /// 개체를 담지 않은 저장 글줄도 일반 본문과 같은 양쪽 정렬 계획을 소비한다.
-    /// 표가 든 줄·재조판 줄·탭/필드/겹친 글자는 각 owner의 기존 계약에 남긴다.
+    /// 저장 글줄도 일반 본문과 같은 양쪽 정렬 계획을 소비한다. 글자취급 표가 든 줄은
+    /// 표의 전진폭을 뺀 나머지를 배분한다.
+    /// 다른 개체가 든 줄·재조판 줄·탭/필드/겹친 글자는 각 owner의 기존 계약에 남긴다.
     pub(super) fn justify_stored_lines(
         &mut self,
         chars: &[char],
@@ -103,6 +112,7 @@ impl InlineTextAdvance {
                 || composed
                     .inline_controls
                     .iter()
+                    .filter(|control| !frame.is_table(control.control_index))
                     .any(|control| {
                         // 원본 주소가 있는 컨트롤은 실제 저장 줄을 권위로 쓴다.
                         // 요약의 기본 line_index=0이 앞선 일반 본문 줄까지 막지 않는다.
@@ -113,6 +123,7 @@ impl InlineTextAdvance {
                 // 문자열에서 빠진 TAC 폭을 공백 여유로 중복 배분하지 않는다.
                 || para.controls.iter().enumerate().any(|(index, control)| {
                     control.is_treat_as_char_object()
+                        && !frame.is_table(index)
                         && super::super::control_line_seg_index(para, index) == Some(line_index)
                 })
                 || line.runs.iter().any(|run| {
@@ -142,14 +153,20 @@ impl InlineTextAdvance {
             let right = frame.column_x
                 + super::hwpunit_to_px(stored.column_start + stored.segment_width, frame.dpi);
             let available = right - line_x;
-            if available <= 0.0 {
+            let line_tables = frame.tables.iter().filter(|(index, _)| {
+                super::super::control_line_seg_index(para, *index) == Some(line_index)
+            });
+            let table_count = line_tables.clone().count();
+            let available = available - line_tables.map(|(_, width)| width).sum::<f64>();
+            // 표가 든 줄은 남는 폭만 늘린다. 넘치는 줄의 글자를 표 때문에 압축하지 않는다.
+            if available <= 0.0 || (table_count > 0 && self.width(start, end) >= available) {
                 continue;
             }
             let mut dash_plan = None;
             let (word, character, dash) = super::compute_line_extra_spacing_with_dash_plan(
                 line,
                 plan.leading_spaces,
-                0,
+                table_count,
                 end - start,
                 &plan,
                 0.0,

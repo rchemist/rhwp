@@ -4874,6 +4874,11 @@ impl LayoutEngine {
                 first_x: start_x,
                 continuation_x: continuation_line_start_x,
                 dpi: self.dpi,
+                tables: inline_tables
+                    .iter()
+                    .zip(table_declared_widths.iter().zip(&table_om_px))
+                    .map(|((index, _), (width, (left, right)))| (*index, width + left + right))
+                    .collect(),
             },
             |index, language| {
                 let utf16_pos = offsets[index];
