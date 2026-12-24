@@ -274,6 +274,14 @@ interface DocumentFontEnvironmentApi {
   setFontEnvironment(environment?: string): boolean;
 }
 
+/** 구역의 쪽 번호 매기기. 없으면 exists 만 온다. */
+export interface PageNumberPosition {
+  exists: boolean;
+  position?: number;
+  format?: number;
+  dash?: boolean;
+}
+
 export class WasmBridge {
   private doc: HwpDocument | null = null;
   private canvasMetrics = new CanvasMetricSession();
@@ -3957,6 +3965,18 @@ export class WasmBridge {
   getHeaderFooter(sectionIdx: number, isHeader: boolean, applyTo: number): string {
     if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
     return this.doc.getHeaderFooter(sectionIdx, isHeader, applyTo);
+  }
+
+  /** 구역의 쪽 번호 매기기를 읽는다. */
+  getPageNumberPosition(sectionIdx: number): PageNumberPosition {
+    if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
+    return JSON.parse(this.doc.getPageNumberPosition(sectionIdx));
+  }
+
+  /** 구역의 쪽 번호 매기기를 정한다. position 0은 없앤다. */
+  setPageNumberPosition(sectionIdx: number, position: number, format: number, dash: boolean): void {
+    if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
+    this.doc.setPageNumberPosition(sectionIdx, position, format, dash);
   }
 
   createHeaderFooter(sectionIdx: number, isHeader: boolean, applyTo: number): string {
