@@ -112,6 +112,8 @@ const catalog = {
   "command.format.fontSizeDecrease.registryLabel": "글꼴 크기 작게",
   "command.format.fontSizeIncrease.label": "글자 크기 크게",
   "command.format.fontSizeIncrease.registryLabel": "글꼴 크기 크게",
+  "command.format.indentDecrease.label": "내어쓰기",
+  "command.format.indentIncrease.label": "들여쓰기",
   "command.format.italic.label": "기울임",
   "command.format.levelDecrease.label": "한 수준 감소",
   "command.format.levelDecrease.toolbarLabel": "수준▼",

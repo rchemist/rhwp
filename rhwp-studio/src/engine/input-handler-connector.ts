@@ -222,7 +222,7 @@ export function finishConnectorDrawing(
   const charOffset = pos.charOffset;
 
   try {
-    const result = this.wasm.createShapeControl({
+    this.insertShapeControl({
       sectionIdx: sec,
       paraIdx,
       charOffset,
@@ -238,15 +238,7 @@ export function finishConnectorDrawing(
       startSubjectIndex: startPt.index,
       endSubjectID: endPt.instanceId,
       endSubjectIndex: endPt.index,
-    });
-    if (result.ok) {
-      this.eventBus.emit('document-changed');
-      this.cursor.enterPictureObjectSelectionDirect(sec, result.paraIdx, result.controlIdx, 'line');
-      this.caret.hide();
-      this.selectionRenderer.clear();
-      this.renderPictureObjectSelection();
-      this.eventBus.emit('picture-object-selection-changed', true);
-    }
+    }, 'line');
   } catch (err) {
     console.warn('[Connector] 연결선 생성 실패:', err);
   }

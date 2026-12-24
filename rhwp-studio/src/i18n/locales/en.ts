@@ -112,6 +112,8 @@ const catalog = {
   "command.format.fontSizeDecrease.registryLabel": "Decrease Font Size",
   "command.format.fontSizeIncrease.label": "Increase font size",
   "command.format.fontSizeIncrease.registryLabel": "Increase Font Size",
+  "command.format.indentDecrease.label": "Decrease Indent",
+  "command.format.indentIncrease.label": "Increase Indent",
   "command.format.italic.label": "Italic",
   "command.format.levelDecrease.label": "Demote One Level",
   "command.format.levelDecrease.toolbarLabel": "Level ▼",
