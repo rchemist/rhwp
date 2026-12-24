@@ -1,6 +1,5 @@
 use std::rc::Rc;
 
-use crate::ConversionError::InvalidImage;
 use image::{ColorType, DynamicImage, ImageFormat, Luma, Rgb, Rgba};
 use miniz_oxide::deflate::{compress_to_vec_zlib, CompressionLevel};
 use pdf_writer::{Chunk, Content, Filter, Finish};
@@ -26,9 +25,10 @@ pub fn render(
         return Ok(());
     }
 
-    let load_with_format = |content, format| {
-        image::load_from_memory_with_format(content, format).map_err(|_| InvalidImage)
-    };
+    // A raster that cannot be decoded is left out; the rest of the page is still
+    // exported, as viewers do with a broken image.
+    let load_with_format =
+        |content, format| image::load_from_memory_with_format(content, format).ok();
 
     // Will return the name of the image (in the Resources dictionary) and the dimensions of the
     // actual image (i.e. the actual image size, not the size in the PDF, which will always be 1x1
@@ -36,19 +36,27 @@ pub fn render(
     let (image_name, image_size) = match kind {
         ImageKind::JPEG(content) => {
             // JPEGs don't support alphas, so no extra processing is required.
-            let image = load_with_format(content, ImageFormat::Jpeg)?;
+            let Some(image) = load_with_format(content, ImageFormat::Jpeg) else {
+                return Ok(());
+            };
             create_raster_image(chunk, ctx, content, Filter::DctDecode, &image, None, rc)
         }
         ImageKind::PNG(content) => {
-            let image = load_with_format(content, ImageFormat::Png)?;
+            let Some(image) = load_with_format(content, ImageFormat::Png) else {
+                return Ok(());
+            };
             create_transparent_image(chunk, ctx, &image, rc)
         }
         ImageKind::GIF(content) => {
-            let image = load_with_format(content, ImageFormat::Gif)?;
+            let Some(image) = load_with_format(content, ImageFormat::Gif) else {
+                return Ok(());
+            };
             create_transparent_image(chunk, ctx, &image, rc)
         }
         ImageKind::WEBP(content) => {
-            let image = load_with_format(content, ImageFormat::WebP)?;
+            let Some(image) = load_with_format(content, ImageFormat::WebP) else {
+                return Ok(());
+            };
             create_transparent_image(chunk, ctx, &image, rc)
         }
         // SVGs just get rendered recursively.
