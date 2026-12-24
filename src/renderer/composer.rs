@@ -61,9 +61,9 @@ pub(crate) use stored_word_tail::{
     project_stored_soft_wraps, project_stored_soft_wraps_with_storage,
     projects_current_marker_geometry, stored_fixed_bullet_keeps_rows,
 };
+pub(crate) mod estimate_cache;
 mod note_line_slots;
 mod punctuation_slots;
-pub(crate) mod estimate_cache;
 pub(crate) use note_line_slots::NoteLineSlots;
 
 /// 글자겹침(CharOverlap) 렌더링 정보

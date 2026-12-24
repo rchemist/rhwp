@@ -138,7 +138,10 @@ fn run_fingerprint(hash: &mut u64, run: &super::ComposedTextRun) {
     mix_bytes(hash, run.text.as_bytes());
     mix_u64(hash, u64::from(run.char_style_id));
     mix_usize(hash, run.lang_index);
-    mix_u64(hash, run.neutral_space_origin.map_or(u64::MAX, |v| v as u64));
+    mix_u64(
+        hash,
+        run.neutral_space_origin.map_or(u64::MAX, |v| v as u64),
+    );
     match &run.char_overlap {
         None => mix_u64(hash, 0x9E37_79B9_7F4A_7C15),
         Some(overlap) => {

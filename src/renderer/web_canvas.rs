@@ -821,8 +821,6 @@ impl WebCanvasRenderer {
 
     /// 렌더 트리를 Canvas에 렌더링
     pub fn render_tree(&mut self, tree: &PageRenderTree) {
-        // 이전 렌더나 앱 쪽에서 ctx.font을 바꿨을 수 있다 — 추적은 항상 새로 시작.
-        
         self.render_profile = crate::paint::RenderProfile::Screen;
         text_geometry::configure(&self.ctx, false);
         self.print_stroke_adjustment = false;
@@ -833,8 +831,6 @@ impl WebCanvasRenderer {
 
     /// 레이어 트리를 Canvas에 렌더링
     pub fn render_layer_tree(&mut self, tree: &PageLayerTree) {
-        // 이전 렌더나 앱 쪽에서 ctx.font을 바꿨을 수 있다 — 추적은 항상 새로 시작.
-        
         self.outline_replay_failed = false;
         self.outline_replay = if self.strict_glyph_outline_replay {
             outline_selection::prepare_tree(tree, self.scale)
@@ -1395,7 +1391,8 @@ impl WebCanvasRenderer {
                 };
                 let mark_font_size = font_size * 0.5;
                 self.ctx.set_fill_style_str("#0066FF");
-                self.ctx.set_font(&format!("{:.3}px sans-serif", mark_font_size));
+                self.ctx
+                    .set_font(&format!("{:.3}px sans-serif", mark_font_size));
                 for (i, c) in run.text.chars().enumerate() {
                     if c == ' ' {
                         let cx = bbox.x + origin(i);

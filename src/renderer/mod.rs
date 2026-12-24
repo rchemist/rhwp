@@ -153,8 +153,8 @@ pub(crate) mod text_decoration;
 pub(crate) mod text_direction;
 pub(crate) mod text_transform;
 pub use text_direction::{BidiLayout, BidiVisualRun};
-pub mod typeset;
 pub(crate) mod pending_image_loads;
+pub mod typeset;
 #[cfg(target_arch = "wasm32")]
 pub mod web_canvas;
 
