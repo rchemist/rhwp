@@ -2892,7 +2892,7 @@ export class InputHandler {
    * 커서 문단의 스타일(id·이름). 표 칸 안이면 칸 문단의 스타일을 읽는다.
    * 조회가 던지면(문서 없음·위치 초과) 호출부가 잡는다.
    */
-  getStyleInfoAtCursor(): { id: number; name: string } {
+  getStyleInfoAtCursor() {
     const pos = this.cursor.getPosition();
     const inCell = !this.cursor.isInFootnote() && pos.parentParaIndex !== undefined;
     return inCell && (pos.cellPath?.length ?? 0) > 1
