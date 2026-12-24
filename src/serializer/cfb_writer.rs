@@ -637,6 +637,22 @@ where
 /// 파생물) 그대로 두고, 맞지 않으면 본문에서 다시 만든다 — 고치기 전 번호가 PrvText 에
 /// 남는 개인정보 유출을 막는다. PrvText 가 비었거나 placeholder 면 본문으로 채운다.
 fn supplement_preview(doc: &Document) -> Option<Preview> {
+    let has_real_text = doc
+        .preview
+        .as_ref()
+        .and_then(|p| p.text.as_deref())
+        .is_some_and(|t| !t.trim().is_empty());
+    // 원본 본문 바이트를 그대로 내보내면 미리보기도 그대로 둔다. 한컴 미리보기에는
+    // 표 칸 글(`<1><2>`)도 들어 있어 아래 본문 대조로는 최신 여부를 알 수 없다(#9247).
+    if has_real_text
+        && doc.provenance.format == crate::model::provenance::SourceFormat::Hwp5
+        && !doc.sections.is_empty()
+        && doc.sections.iter().all(|section| {
+            section.raw_provenance.is_some() && section.raw_provenance_permits_reuse()
+        })
+    {
+        return doc.preview.clone();
+    }
     if doc.provenance.format == crate::model::provenance::SourceFormat::Hwp5
         && doc.sections.iter().any(|section| {
             section.raw_provenance.is_some() && !section.raw_provenance_permits_reuse()
@@ -652,10 +668,8 @@ fn supplement_preview(doc: &Document) -> Option<Preview> {
     }
     use crate::model::document::{body_text_signature, preview_text_is_current};
 
-
     let image = doc.preview.as_ref().and_then(|p| p.image.clone());
     let stored = doc.preview.as_ref().and_then(|p| p.text.clone());
-    let has_real_text = stored.as_deref().is_some_and(|t| !t.trim().is_empty());
     if has_real_text
         && preview_text_is_current(stored.as_deref().unwrap_or(""), &body_text_signature(doc))
     {
