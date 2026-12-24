@@ -116,7 +116,10 @@ export const insertCommands: CommandDef[] = [
       showShapePicker(anchor, {
         onSelect(type: ShapeType) {
           const ih = services.getInputHandler();
-          if (ih) ih.enterShapePlacementMode(type);
+          if (!ih) return;
+          ih.enterShapePlacementMode(type);
+          // 고르는 단추가 초점을 가져갔다. 돌려주지 않으면 그린 도형에 키가 듣지 않는다.
+          ih.focus();
         },
       });
     },

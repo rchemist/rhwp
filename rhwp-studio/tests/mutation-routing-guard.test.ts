@@ -257,6 +257,7 @@ const BASELINE: Readonly<Record<string, number>> = {
   'src/ui/find-dialog.ts': 4,
   'src/ui/formula-dialog.ts': 4, // +1: [#2367] 쉼표 포맷이 원시 결과 위에 겹치지 않도록 deleteTextInCell 추가(commit() snapshot 내부 — 라우팅 유지)
   'src/ui/new-number-dialog.ts': 2, // +1 [#9747]: 셀 새 번호 insertNewNumberByPath — 본문과 같은 applyThroughRouter snapshot 안 (undo 기록됨)
+  'src/ui/page-number-dialog.ts': 1,
   'src/ui/numbering-dialog.ts': 1,
   'src/ui/page-border-dialog.ts': 1,
   'src/ui/page-setup-dialog.ts': 1,
@@ -267,10 +268,9 @@ const BASELINE: Readonly<Record<string, number>> = {
   'src/ui/table-cell-props-dialog.ts': 4, // +2 [#9146]: 중첩 표 setCellPropertiesByPath·setTablePropertiesByPath 분기 (기존 objectProps executeOperation snapshot 내부, 평면 호출과 배타)
   'src/ui/toolbar.ts': 4,
   // engine/input-handler* — 드래그/nudge 등 직접-뮤테이션 최고밀도 영역.
-  'src/engine/input-handler.ts': 40, // +1: 누름틀 제거 이관 시 removeFieldAt 이 양식모드(직접 유지)/일반모드(snapshot) 두 분기로 분리 / +1: Edit 오버레이 커밋이 셀 내부는 setFormValueInCell 로 분기(CheckBox 와 동일 조건 — 기존 flat 호출은 표 컨트롤 슬롯을 가리켜 실패) / +1: 셀 블록 글자 서식이 applyCharFormatInCell 을 executeOperation snapshot 안에서 호출(여러 셀에 걸친 글자 서식 커맨드 부재) / +1: 중첩 셀 블록 글자 서식도 applyCharFormatInCellByPath 를 같은 snapshot 안에서 호출 / +2: 머리말·꼬리말(applyParaFormatInHf)과 각주(applyParaFormatInFootnote) 문단 서식 배선 — 둘 다 snapshot 라우팅 / +2: #4121 HF 범위 치환·부분 글자 서식을 SubmodeSelectionSnapshotCommand 안에서 원자 기록 / +2: #6741 셀 블록 내용 지우기가 deleteRangeInCell·deleteRangeInCellByPath 를 executeOperation snapshot 안에서 호출(선택 칸 전체를 한 엔트리로) / +3: 셀 블록 구조 삭제 deleteTableControl·deleteTableRow·deleteTableColumn 은 deleteCellBlock snapshot 안에서 원자 기록(부분 실패는 throw로 rollback) / +1 [#9146]: 중첩 표 삭제·셀 블록 구조 삭제 ByPath 분기 (모두 기존 executeOperation snapshot 내부, 평면 호출과 배타) / +1 [#9748]: 중첩 셀 스타일 적용 applyCellStyleByPath 를 applyStyle 의 같은 snapshot 안에서 호출(평면 applyCellStyle 과 배타)
+  'src/engine/input-handler.ts': 42, // +2: 도형 삽입 두 곳을 insertShape snapshot 하나로 모으고(-1), 들여쓰기가 applyStyle·applyCellStyle·applyCellStyleByPath 를 changeIndent snapshot 안에서 호출(+3) / +1: 누름틀 제거 이관 시 removeFieldAt 이 양식모드(직접 유지)/일반모드(snapshot) 두 분기로 분리 / +1: Edit 오버레이 커밋이 셀 내부는 setFormValueInCell 로 분기(CheckBox 와 동일 조건 — 기존 flat 호출은 표 컨트롤 슬롯을 가리켜 실패) / +1: 셀 블록 글자 서식이 applyCharFormatInCell 을 executeOperation snapshot 안에서 호출(여러 셀에 걸친 글자 서식 커맨드 부재) / +1: 중첩 셀 블록 글자 서식도 applyCharFormatInCellByPath 를 같은 snapshot 안에서 호출 / +2: 머리말·꼬리말(applyParaFormatInHf)과 각주(applyParaFormatInFootnote) 문단 서식 배선 — 둘 다 snapshot 라우팅 / +2: #4121 HF 범위 치환·부분 글자 서식을 SubmodeSelectionSnapshotCommand 안에서 원자 기록 / +2: #6741 셀 블록 내용 지우기가 deleteRangeInCell·deleteRangeInCellByPath 를 executeOperation snapshot 안에서 호출(선택 칸 전체를 한 엔트리로) / +3: 셀 블록 구조 삭제 deleteTableControl·deleteTableRow·deleteTableColumn 은 deleteCellBlock snapshot 안에서 원자 기록(부분 실패는 throw로 rollback) / +1 [#9146]: 중첩 표 삭제·셀 블록 구조 삭제 ByPath 분기 (모두 기존 executeOperation snapshot 내부, 평면 호출과 배타) / +1 [#9748]: 중첩 셀 스타일 적용 applyCellStyleByPath 를 applyStyle 의 같은 snapshot 안에서 호출(평면 applyCellStyle 과 배타)
   // #8174: addressed form updates + text insertion, both inside one formAction SnapshotCommand.
   'src/engine/input-handler-form-action.ts': 2,
-  'src/engine/input-handler-connector.ts': 1,
   'src/engine/input-handler-keyboard.ts': 23, // +1 [#9146]: 중첩 표 마지막 칸 Tab 줄 추가 insertTableRowByPath (기존 insertTableRow executeOperation snapshot 내부, 평면과 배타) / +1 [#10505]: 머리말·꼬리말 Tab 의 탭 문자 insertTextInHeaderFooter (강제 줄바꿈과 같은 직접 호출 뒤 executeOperation record — undo 기록됨)
   'src/engine/input-handler-mouse.ts': 4, // +1 [#10403]: 표 손잡이 끌기 확정이 scaleTableByPath 를 executeOperation snapshot 안에서 호출(변화 없으면 null 로 기록 안 함)
   'src/engine/input-handler-picture.ts': 13, // #7375 셀 도형 삭제 + #8557 그림 재배치: 각각 기존 snapshot 안의 독립 호출 1개를 유지

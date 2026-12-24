@@ -21,6 +21,7 @@ const ROUTED_DIALOGS = [
   'src/ui/column-settings-dialog.ts',
   'src/ui/page-border-dialog.ts',
   'src/ui/new-number-dialog.ts',
+  'src/ui/page-number-dialog.ts',
   'src/ui/endnote-shape-dialog.ts',
 ];
 

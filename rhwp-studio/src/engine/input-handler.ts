@@ -15,7 +15,8 @@ import { resolveGlyphStartRect, isCompositionBoxRepresentable } from './line-sta
 import { FieldMarkerRenderer } from './field-marker-renderer';
 import { SelectionRenderer } from './selection-renderer';
 import { CommandHistory } from './history';
-import { InsertTextCommand, SplitParagraphCommand, DeleteSelectionCommand, ApplyCharFormatCommand, ApplyParaFormatCommand, SnapshotCommand, SubmodeSnapshotCommand, SubmodeSelectionSnapshotCommand, SetFormValueCommand, TextMutationEffectAccumulator, IMMEDIATE_TEXT_MUTATION_EFFECTS, applyCharShapeModsToRange, cellAxisPath, cellParaIndexOf, cellParagraphPosition, cellPathJsonForPara } from './command';
+import { InsertTextCommand, SplitParagraphCommand, DeleteSelectionCommand, ApplyCharFormatCommand, ApplyParaFormatCommand, SnapshotCommand, SubmodeSnapshotCommand, SubmodeSelectionSnapshotCommand, SetFormValueCommand, TextMutationEffectAccumulator, IMMEDIATE_TEXT_MUTATION_EFFECTS, applyCharShapeModsToRange, cellAxisPath, cellParaIndexOf, cellParagraphPosition, cellPathJsonForPara, readParaFormatTarget } from './command';
+import { indentStep, outlineStyleLevel } from './indent-step';
 import type { OperationDescriptor, ParaFormatTarget, RefreshPolicy, TextMutationEffects, EditCommand, EditContext, HeaderFooterSelectionSnapshot, FormValueTarget } from './command';
 import { excludedCellKey, paraFormatTargetsForCellBlock, positionInParentCell, readTableCellInfosByPath, withCellPathTarget } from './cell-block-format';
 import type { SelectedCellBlock } from './cell-block-format';
@@ -1253,7 +1254,7 @@ export class InputHandler {
     const charOffset = cursorPos.charOffset;
 
     try {
-      const result = this.wasm.createShapeControl({
+      this.insertShapeControl({
         sectionIdx: sec,
         paraIdx,
         charOffset,
@@ -1263,20 +1264,43 @@ export class InputHandler {
         vertOffset,
         shapeType: 'polygon',
         polygonPoints: pointsHwp,
-      });
-      if (result.ok) {
-        this.eventBus.emit('document-changed');
-        this.cursor.enterPictureObjectSelectionDirect(sec, result.paraIdx, result.controlIdx, 'shape');
-        this.caret.hide();
-        this.selectionRenderer.clear();
-        this.renderPictureObjectSelection();
-        this.eventBus.emit('picture-object-selection-changed', true);
-      }
+      }, 'shape');
     } catch (err) {
       console.warn('[InputHandler] 다각형 삽입 실패:', err);
     }
 
     this.cancelPolygonDrawing();
+  }
+
+  /** 도형을 되돌릴 수 있게 넣는다. 넣지 못하면 null. */
+  private createShapeWithUndo(
+    params: Parameters<WasmBridge['createShapeControl']>[0],
+  ): ReturnType<WasmBridge['createShapeControl']> | null {
+    const position = this.cursor.getPosition();
+    let created: ReturnType<WasmBridge['createShapeControl']> | null = null;
+    this.executeOperation({
+      kind: 'snapshot',
+      operationType: 'insertShape',
+      operation: (wasm: WasmBridge) => {
+        const result = wasm.createShapeControl(params);
+        if (!result.ok) return null;
+        created = result;
+        return position;
+      },
+    });
+    return created;
+  }
+
+  /** 도형을 되돌릴 수 있게 넣고, 넣은 개체를 선택한다. */
+  insertShapeControl(params: Parameters<WasmBridge['createShapeControl']>[0], selectionType: 'shape' | 'line'): void {
+    const { sectionIndex } = this.cursor.getPosition();
+    const inserted = this.createShapeWithUndo(params);
+    if (!inserted) return;
+    this.cursor.enterPictureObjectSelectionDirect(sectionIndex, inserted.paraIdx, inserted.controlIdx, selectionType);
+    this.caret.hide();
+    this.selectionRenderer.clear();
+    this.renderPictureObjectSelection();
+    this.eventBus.emit('picture-object-selection-changed', true);
   }
 
   /** 다각형 그리기: 취소 */
@@ -1522,7 +1546,8 @@ export class InputHandler {
       //   (InFrontOfText)로 생성한다. 그래야 글상자 위 어울림(Square) 이미지가 글상자 뒤로 가고
       //   (plane 3>2), 로드된 기존 글상자(이미 floating)와도 정합한다.
       const isTextbox = this.shapePlacementType === 'textbox';
-      const result = this.wasm.createShapeControl({
+      const isLine = this.shapePlacementType === 'line' || this.shapePlacementType.startsWith('connector-');
+      const params: Parameters<WasmBridge['createShapeControl']>[0] = {
         sectionIdx: sec,
         paraIdx,
         charOffset,
@@ -1534,28 +1559,23 @@ export class InputHandler {
         lineFlipX,
         lineFlipY,
         ...(isTextbox ? { treatAsChar: false, textWrap: 'InFrontOfText' } : {}),
-      });
-      if (result.ok && isTextbox) {
-        this.eventBus.emit('document-changed');
-        // 한컴 동작: 그린 글상자는 바로 그 안에 글을 쓰는 상태로 들어간다.
-        //   개체 선택 상태로 두면 이어 친 글자가 글상자에 들어가지 않는다.
-        // 그리기 전에 선택돼 있던 개체·표는 먼저 해제한다(조절점·선택 알림 포함). 남겨 두면 편집
-        //   커서는 새 글상자에 있어도 Backspace·Delete가 이전 개체 삭제로 간다.
-        this.exitPictureObjectSelectionIfNeeded();
-        if (this.cursor.isInTableObjectSelection()) {
-          this.cursor.exitTableObjectSelection();
-          this.eventBus.emit('table-object-selection-changed', false);
+      };
+      if (isTextbox) {
+        const result = this.createShapeWithUndo(params);
+        if (result) {
+          // 한컴 동작: 그린 글상자는 바로 그 안에 글을 쓰는 상태로 들어간다.
+          //   개체 선택 상태로 두면 이어 친 글자가 글상자에 들어가지 않는다.
+          // 그리기 전에 선택돼 있던 개체·표는 먼저 해제한다(조절점·선택 알림 포함). 남겨 두면 편집
+          //   커서는 새 글상자에 있어도 Backspace·Delete가 이전 개체 삭제로 간다.
+          this.exitPictureObjectSelectionIfNeeded();
+          if (this.cursor.isInTableObjectSelection()) {
+            this.cursor.exitTableObjectSelection();
+            this.eventBus.emit('table-object-selection-changed', false);
+          }
+          this.enterTextboxEditing(sec, result.paraIdx, result.controlIdx);
         }
-        this.enterTextboxEditing(sec, result.paraIdx, result.controlIdx);
-      } else if (result.ok) {
-        this.eventBus.emit('document-changed');
-        // 생성된 도형을 선택 상태로 진입
-        const selType = (this.shapePlacementType === 'line' || this.shapePlacementType.startsWith('connector-')) ? 'line' : 'shape';
-        this.cursor.enterPictureObjectSelectionDirect(sec, result.paraIdx, result.controlIdx, selType);
-        this.caret.hide();
-        this.selectionRenderer.clear();
-        this.renderPictureObjectSelection();
-        this.eventBus.emit('picture-object-selection-changed', true);
+      } else {
+        this.insertShapeControl(params, isLine ? 'line' : 'shape');
       }
     } catch (err) {
       console.warn('[InputHandler] 글상자 삽입 실패:', err);
@@ -3526,6 +3546,9 @@ export class InputHandler {
           if (desc.command.type !== 'applyCharFormat' && desc.command.type !== 'applyParaFormat') {
             this.cursor.moveTo(newPos);
             this.cursor.resetPreferredX();
+          } else {
+            // 캐럿 위치는 그대로여도 정렬·크기가 바뀌면 화면 좌표가 달라진다. 선택은 건드리지 않는다.
+            this.cursor.updateRect();
           }
           // [#4162] 삽입으로 캐럿이 전진한 것은 "이동"이 아니므로 예약을 이어간다.
           if (desc.command.type === 'insertText' || desc.command.type === 'splitParagraph'
@@ -6488,11 +6511,77 @@ export class InputHandler {
     }
   }
 
+  /**
+   * 들여쓰기(1)·내어쓰기(-1). 개요 스타일과 번호 문단은 수준을, 나머지는 왼쪽 여백을 한 단계 옮긴다.
+   * 여러 문단을 골랐으면 문단마다 제 값에서 옮겨 단계 차이를 지킨다.
+   */
+  changeIndent(direction: 1 | -1): void {
+    try {
+      const targets = this.getParaFormatTargetsAtCursor();
+      if (targets.length === 0) {
+        const props = indentStep(this.getParaProperties(), direction);
+        if (props) this.applyParaFormat({ ...props });
+        return;
+      }
+      const styles = this.wasm.getStyleList();
+      const formats = new Map<ParaFormatTarget, Partial<ParaProperties>>();
+      const styleIds = new Map<ParaFormatTarget, number>();
+      for (const target of targets) {
+        const level = outlineStyleLevel(this.paraStyleName(target));
+        if (level !== null) {
+          const next = styles.find(style => outlineStyleLevel(style.name) === level + direction);
+          if (next) styleIds.set(target, next.id);
+          continue;
+        }
+        const props = indentStep(readParaFormatTarget(this.wasm, target), direction);
+        if (props) formats.set(target, props);
+      }
+      if (styleIds.size === 0) {
+        if (formats.size === 0) return;
+        const command = new ApplyParaFormatCommand([...formats.keys()], target => formats.get(target)!, this.cursor.getPosition());
+        this.executeOperation({ kind: 'command', command });
+        return;
+      }
+      const cursorBefore = this.cursor.getPosition();
+      this.executeOperation({
+        kind: 'snapshot',
+        operationType: 'changeIndent',
+        operation: (wasm: WasmBridge) => {
+          for (const [target, id] of styleIds) {
+            if (target.kind === 'body') wasm.applyStyle(target.sec, target.para, id);
+            else if (target.kind === 'cellPath') {
+              wasm.applyCellStyleByPath(target.sec, target.parentPara, JSON.stringify(target.path), id);
+            } else {
+              wasm.applyCellStyle(target.sec, target.parentPara, target.controlIdx, target.cellIdx, target.cellParaIdx, id);
+            }
+          }
+          if (formats.size > 0) {
+            new ApplyParaFormatCommand([...formats.keys()], target => formats.get(target)!, cursorBefore).execute(wasm);
+          }
+          return { ...cursorBefore };
+        },
+      });
+    } catch (err) {
+      console.warn('[InputHandler] changeIndent 실패:', err);
+    }
+  }
+
+  /** 문단의 스타일 이름. */
+  private paraStyleName(target: ParaFormatTarget): string {
+    if (target.kind === 'body') return this.wasm.getStyleAt(target.sec, target.para).name;
+    if (target.kind === 'cellPath') {
+      return this.wasm.getCellStyleAtByPath(target.sec, target.parentPara, JSON.stringify(target.path)).name;
+    }
+    return this.wasm.getCellStyleAt(
+      target.sec, target.parentPara, target.controlIdx, target.cellIdx, target.cellParaIdx,
+    ).name;
+  }
+
   /** 문단 번호 토글: None→Number, Number/Outline→None */
   toggleNumbering(): void {
     try {
       const props = this.getParaProperties();
-      if (props.headType && props.headType !== 'None') {
+      if (props.headType === 'Number' || props.headType === 'Outline') {
         // 번호 해제
         this.applyParaFormat({ headType: 'None' } as Partial<import('@/core/types').ParaProperties>);
       } else {

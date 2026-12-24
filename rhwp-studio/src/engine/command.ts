@@ -1507,8 +1507,9 @@ interface ParaShapeHistoryEntry {
   afterParaShapeId?: number;
 }
 
-function getParaShapeId(wasm: WasmBridge, target: ParaFormatTarget): number {
-  const props = target.kind === 'body'
+/** 대상 문단의 문단 모양을 읽는다. */
+export function readParaFormatTarget(wasm: WasmBridge, target: ParaFormatTarget): ParaProperties {
+  return target.kind === 'body'
     ? wasm.getParaPropertiesAt(target.sec, target.para)
     : target.kind === 'cellPath'
       ? wasm.getCellParaPropertiesAtByPath(target.sec, target.parentPara, JSON.stringify(target.path))
@@ -1519,7 +1520,10 @@ function getParaShapeId(wasm: WasmBridge, target: ParaFormatTarget): number {
         target.cellIdx,
         target.cellParaIdx,
       );
-  const paraShapeId = props.paraShapeId;
+}
+
+function getParaShapeId(wasm: WasmBridge, target: ParaFormatTarget): number {
+  const paraShapeId = readParaFormatTarget(wasm, target).paraShapeId;
   if (paraShapeId === undefined) {
     throw new Error('문단 모양 ID를 조회할 수 없습니다');
   }
@@ -1572,7 +1576,8 @@ export class ApplyParaFormatCommand implements EditCommand {
 
   constructor(
     private targets: ParaFormatTarget[],
-    private props: Partial<ParaProperties>,
+    /** 문단마다 값이 다르면 함수로 준다. */
+    private props: Partial<ParaProperties> | ((target: ParaFormatTarget) => Partial<ParaProperties>),
     private cursorBefore: DocumentPosition,
   ) {}
 
@@ -1586,7 +1591,9 @@ export class ApplyParaFormatCommand implements EditCommand {
       return { ...this.cursorBefore };
     }
 
-    const propsJson = JSON.stringify(this.props);
+    const props = this.props;
+    const sharedJson = typeof props === 'function' ? null : JSON.stringify(props);
+    const jsonFor = (target: ParaFormatTarget) => sharedJson ?? JSON.stringify((props as (target: ParaFormatTarget) => Partial<ParaProperties>)(target));
     const entries: ParaShapeHistoryEntry[] = this.targets.map(target => ({
       target,
       beforeParaShapeId: getParaShapeId(wasm, target),
@@ -1595,7 +1602,7 @@ export class ApplyParaFormatCommand implements EditCommand {
     // 대상 수만큼 뮤테이터를 호출하므로 재페이지네이션을 묶는다(#4118).
     wasm.runInBatch(() => {
       for (const entry of entries) {
-        applyParaFormatToTarget(wasm, entry.target, propsJson);
+        applyParaFormatToTarget(wasm, entry.target, jsonFor(entry.target));
       }
     });
     for (const entry of entries) {

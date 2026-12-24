@@ -130,7 +130,11 @@ export class FindDialog {
     this.historyJumpOff = null;
     this.documentMutationOff?.();
     this.documentMutationOff = null;
+    // 초점이 창 안에 있었으면 편집기로 돌려준다. 누른 단추에 초점을 두지 않는 브라우저에서는 body에 있다.
+    const active = document.activeElement;
+    const hadFocus = active === document.body || this.wrap?.contains(active) === true;
     this.wrap?.remove();
+    if (hadFocus) this.services.getInputHandler()?.focus();
   }
 
   focusInput(): void {

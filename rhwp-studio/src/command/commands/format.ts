@@ -403,6 +403,22 @@ export const formatCommands: CommandDef[] = [
       services.getInputHandler()?.changeOutlineLevel(1);
     },
   },
+  {
+    id: 'format:indent-increase',
+    label: t('command.format.indentIncrease.label'),
+    canExecute: (ctx) => ctx.hasDocument,
+    execute(services) {
+      services.getInputHandler()?.changeIndent(1);
+    },
+  },
+  {
+    id: 'format:indent-decrease',
+    label: t('command.format.indentDecrease.label'),
+    canExecute: (ctx) => ctx.hasDocument,
+    execute(services) {
+      services.getInputHandler()?.changeIndent(-1);
+    },
+  },
   // 스타일 대화상자
   {
     id: 'format:style-dialog',

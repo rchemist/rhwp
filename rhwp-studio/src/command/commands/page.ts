@@ -5,6 +5,7 @@ import { PageBorderDialog } from '@/ui/page-border-dialog';
 import { SectionSettingsDialog } from '@/ui/section-settings-dialog';
 import { ColumnSettingsDialog } from '@/ui/column-settings-dialog';
 import { NewNumberDialog } from '@/ui/new-number-dialog';
+import { PageNumberDialog } from '@/ui/page-number-dialog';
 import { InsertFieldInHeaderFooterCommand, cellParagraphPosition, cellPathForEdit } from '@/engine/command';
 import { emitHeaderFooterModeChanged } from '@/engine/header-footer-mode';
 
@@ -365,6 +366,22 @@ export const pageCommands: CommandDef[] = [
         cellPath: inCell ? cellPathForEdit(pos) : undefined,
       }, services);
       dlg.show();
+    },
+  },
+  {
+    // 머리말·꼬리말 안에서는 커서 자리에 넣고, 본문에서는 구역의 쪽 번호 위치를 정한다.
+    id: 'page:page-number',
+    opensDialog: true,
+    label: t('command.page.pageNumber.label'),
+    canExecute: (ctx) => ctx.hasDocument,
+    execute(services) {
+      const ih = services.getInputHandler();
+      if (!ih) return;
+      if ((ih as any).cursor?.isInHeaderFooter()) {
+        insertHfField(services, 1);
+        return;
+      }
+      new PageNumberDialog(services.wasm, services.eventBus, ih.getPosition().sectionIndex, services).show();
     },
   },
   // ─── 머리말/꼬리말 현재 쪽 감추기 ──────────────

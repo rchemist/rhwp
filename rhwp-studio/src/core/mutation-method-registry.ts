@@ -77,7 +77,7 @@ export const MUTATING_METHODS: readonly string[] = [
   'applyCellStyle', 'applyCellStyleByPath', 'createNumbering', 'ensureDefaultNumbering', 'ensureDefaultBullet',
   'findOrCreateFontId', 'findOrCreateFontIdForLang',
   // 머리말/꼬리말
-  'createHeaderFooter', 'deleteHeaderFooter', 'toggleHideHeaderFooter',
+  'createHeaderFooter', 'deleteHeaderFooter', 'setPageNumberPosition', 'toggleHideHeaderFooter',
   'insertTextInHeaderFooter', 'deleteTextInHeaderFooter', 'replaceRangeInHeaderFooter',
   'splitParagraphInHeaderFooter', 'mergeParagraphInHeaderFooter',
   'applyCharFormatInHeaderFooter', 'applyParaFormatInHf', 'insertFieldInHf', 'applyHfTemplate',
