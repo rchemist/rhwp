@@ -925,7 +925,7 @@ pub(crate) fn stored_rows_are_stale_with_storage<S: crate::storage::Storage>(
         composed,
         para,
         inner_width_px,
-        frame.line_wrap_squeeze,
+        frame,
         || -> Result<bool, <S as crate::storage::Storage>::Error> {
             stored_rows_are_stale_uncached_with_storage(
                 composed,

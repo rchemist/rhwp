@@ -7940,6 +7940,8 @@ impl HwpDocument {
     #[wasm_bindgen(js_name = clearPreviewImage)]
     pub fn clear_preview_image(&mut self) {
         self.core.document_mut().clear_preview_image();
+    }
+
     /// 각주·미주·머리말·꼬리말에서 글을 모두 찾는다. 본문은 `searchAllText` 가 찾는다.
     ///
     /// 반환: `[{"area":"footnote"|"endnote"|"header"|"footer","applyTo"?,"sec","para",

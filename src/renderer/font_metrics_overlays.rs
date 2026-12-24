@@ -265,10 +265,6 @@ pub(crate) fn has_declared_original_glyph_metrics(face: &str) -> bool {
         )
 }
 
-/// [#doorwest-perf3] 선언 원본 전진폭 조회의 프로세스 수명 메모 — 호출자가 원/표시 두
-/// 글자로 글자마다 두 번 부르는 정적 표 선형 스캔이다. 조회 비용이 곧 이득의 상한이라
-/// 표준 SipHash 대신 비암호 혼합기(글자 폭 결정 메모와 같은 근거)를 쓰고, 히트는
-/// face 내용 검증이 뒤따른다. 항목 상한 도달 시 전부 비운다.
 /// 원본 HFT인 슬롯의 별도 실측 전진이다. 동명 TTF 선언이나 표시 대체 폭에는 쓰지 않는다.
 pub(crate) fn declared_hft_glyph_advance_em(
     face: &str,
@@ -345,6 +341,10 @@ pub(crate) fn declared_hft_glyph_advance_em(
     }
 }
 
+/// [#doorwest-perf3] 선언 원본 전진폭 조회의 프로세스 수명 메모 — 호출자가 원/표시 두
+/// 글자로 글자마다 두 번 부르는 정적 표 선형 스캔이다. 조회 비용이 곧 이득의 상한이라
+/// 표준 SipHash 대신 비암호 혼합기(글자 폭 결정 메모와 같은 근거)를 쓰고, 히트는
+/// face 내용 검증이 뒤따른다. 항목 상한 도달 시 전부 비운다.
 pub(crate) fn declared_original_glyph_advance_em(
     face: &str,
     bold: bool,

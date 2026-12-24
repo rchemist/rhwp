@@ -8,7 +8,8 @@
 //! - 줄 폭: 키 = (styles 객체 주소, run 내용 지문). `estimate_composed_line_width` 는
 //!   (run 내용, styles) 만의 순수 함수라 같은 지문·같은 styles면 결과가 같다. styles는
 //!   pass 중 불변이라 주소로 대조한다.
-//! - 부실 판정: 키 = (para 주소, composed 주소, 폭 비트, squeeze, 문단·줄 수 판별자).
+//! - 부실 판정: 키 = (para 주소, composed 주소, 폭 비트, 프레임 가로 범위, squeeze,
+//!   문단·줄 수 판별자).
 //!   pass 중 para_src·composed 배열은 읽기 전용(측정·조판은 `&` 참조만 받고 사본을
 //!   재구성한다)이라 pass 내에서는 같은 주소 = 같은 내용이다.
 //!
@@ -41,6 +42,8 @@ struct VerdictKey {
     para_addr: usize,
     composed_addr: usize,
     width_bits: u64,
+    /// 저장 줄과 문단 상자의 대조는 폭이 같아도 원점이 다르면 갈린다.
+    horizontal: (i32, i32),
     squeeze: bool,
     /// 판별자: line_segs 수·본문 바이트 수·구성 줄 수. 같은 주소라 다른 내용일 가능성을
     /// (빈 저장 줄 지역 사본 등) 필드 차이로 가린다.
@@ -110,9 +113,26 @@ fn mix_usize(hash: &mut u64, value: usize) {
     mix_u64(hash, value as u64);
 }
 
-/// 폭 계산이 읽는 run 필드 전부를 흡수한 줄 지문. 필드를 추가하면 폭 결과가 달라질 수
-/// 있으니 여기도 함께 흡수할 것 — 이 주석이 컴파일러의 필드 점검을 대신한다.
+/// 폭 계산이 읽는 run 필드 전부를 흡수한 줄 지문. 필드가 늘면 아래 분해가 컴파일에
+/// 실패하니 지문에 함께 흡수한다.
 fn run_fingerprint(hash: &mut u64, run: &super::ComposedTextRun) {
+    let super::ComposedTextRun {
+        literal_soft_hyphen: _,
+        literal_figure_space: _,
+        unpaired_low_surrogate: _,
+        text: _,
+        char_style_id: _,
+        lang_index: _,
+        neutral_space_origin: _,
+        char_overlap: _,
+        footnote_marker: _,
+        display_text: _,
+        supplemental_metrics_blocked: _,
+        inserted_control_text: _,
+        space_metric: _,
+        regenerated_font_metrics: _,
+    } = run;
+    mix_u64(hash, u64::from(run.unpaired_low_surrogate));
     mix_u64(hash, u64::from(run.literal_soft_hyphen));
     mix_u64(hash, u64::from(run.literal_figure_space));
     mix_bytes(hash, run.text.as_bytes());
@@ -196,7 +216,7 @@ pub(crate) fn cached_stale_verdict<E>(
     composed: &super::ComposedParagraph,
     para: &crate::model::paragraph::Paragraph,
     inner_width_px: f64,
-    line_wrap_squeeze: bool,
+    frame: &crate::renderer::layout_frame::LayoutFrame,
     compute: impl FnOnce() -> Result<bool, E>,
 ) -> Result<bool, E> {
     if !pass_armed() {
@@ -206,7 +226,8 @@ pub(crate) fn cached_stale_verdict<E>(
         para_addr: std::ptr::from_ref(para) as usize,
         composed_addr: std::ptr::from_ref(composed) as usize,
         width_bits: inner_width_px.to_bits(),
-        squeeze: line_wrap_squeeze,
+        horizontal: (frame.horizontal.start, frame.horizontal.end),
+        squeeze: frame.line_wrap_squeeze,
         disc: ((para.line_segs.len() as u64) << 32)
             ^ ((para.text.len() as u64) << 16)
             ^ (composed.lines.len() as u64),
