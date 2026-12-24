@@ -183,7 +183,9 @@ pub(crate) fn semantic_fallback_glyph(family: &str, encoded: char) -> Option<(ch
                         if (0xe000..=0xf8ff).contains(&(code as u32)) {
                             let intrinsic_italic = matches!(role, Role::Variable { italic: true })
                                 && character.is_ascii_lowercase();
-                            map.insert(code, (character, intrinsic_italic));
+                            // 빼기 글리프(U+E046)의 의미는 문장용 하이픈이 아닌 U+2212다.
+                            let semantic = if character == '-' { '\u{2212}' } else { character };
+                            map.insert(code, (semantic, intrinsic_italic));
                         }
                     }
                 }
@@ -523,4 +525,17 @@ pub(crate) fn used_font_families(
         }
     }
     families
+}
+
+// 관계형. 원 face가 없을 때 빼기 글리프의 대체 문자가 하이픈이 아닌 빼기 기호인지 검사한다.
+#[cfg(test)]
+#[test]
+fn missing_minus_glyph_falls_back_to_minus_sign() {
+    let (code, _) = glyph('-', Role::Operator).expect("minus glyph");
+    for family in [FONT_FAMILY, HANCOM_EQN_FAMILY] {
+        assert_eq!(
+            semantic_fallback_glyph(family, code),
+            Some(('\u{2212}', false))
+        );
+    }
 }
