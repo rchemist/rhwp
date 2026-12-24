@@ -1105,6 +1105,10 @@ function setupModalFocusRestore(): void {
   document.addEventListener(MODAL_DIALOG_CLOSED_EVENT, () => {
     if (inputHandler?.isActive()) inputHandler.focus();
   });
+  // 임베드 호스트가 iframe에 초점을 주면 body가 초점을 받는다. 이어서 친 글자가 문서에 들어가게 입력 칸으로 넘긴다.
+  window.addEventListener('focus', () => {
+    if (document.activeElement === document.body && inputHandler?.isActive()) inputHandler.focus();
+  });
 }
 
 /** 포커스 주인과 무관하게 문서를 움직여야 하는 키 — 편집기 경로로 넘긴다. */
