@@ -1750,6 +1750,7 @@ fn default_mono_family() -> &'static str {
 fn create_fontdb(options: &PdfExportOptions) -> usvg::fontdb::Database {
     let mut fontdb = usvg::fontdb::Database::new();
     fontdb.load_system_fonts();
+    remove_placeholder_faces(&mut fontdb);
     // [#2864] 조달 순서는 renderer::font_paths 가 단일 정의한다.
     // 종전의 ttfs/hwp·ttfs/windows(로컬 전용)와 /mnt/c/Windows/Fonts(WSL2 전용)는
     // 제거했다 — 서버·컨테이너에서 무의미하고 /mnt/c 는 #2268 간헐 행의 원인이었다.
@@ -1785,6 +1786,25 @@ fn create_fontdb(options: &PdfExportOptions) -> usvg::fontdb::Database {
         }
     }
     fontdb
+}
+
+/// 모든 코드 포인트에 자리표시 글리프를 가진 글꼴(macOS `LastResort`)을 글꼴 DB에서 뺀다.
+/// 남겨 두면 글리프 대체가 실제 글리프를 가진 글꼴보다 이것을 먼저 골라, 첫 family에 없는
+/// 수학 문자 등이 네모 상자로 나온다.
+#[cfg(not(target_arch = "wasm32"))]
+fn remove_placeholder_faces(fontdb: &mut usvg::fontdb::Database) {
+    let placeholders: Vec<_> = fontdb
+        .faces()
+        .filter(|face| {
+            face.families
+                .iter()
+                .any(|(name, _)| name.trim_start_matches('.').starts_with("LastResort"))
+        })
+        .map(|face| face.id)
+        .collect();
+    for id in placeholders {
+        fontdb.remove_face(id);
+    }
 }
 
 /// Copy the explicitly supplied file programs once per export. The font database
@@ -3318,6 +3338,16 @@ pub(crate) fn check_complete_pdf(output: &[u8]) -> Result<(), String> {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
+    // 관계형. 글리프 대체 후보에 자리표시 글꼴이 남지 않는지 검사한다(해당 글꼴이 없는 OS에서도 성립).
+    #[test]
+    fn fontdb_has_no_placeholder_face() {
+        let fontdb = super::create_fontdb(&super::PdfExportOptions::default());
+        assert!(!fontdb.faces().any(|face| face
+            .families
+            .iter()
+            .any(|(name, _)| name.contains("LastResort"))));
+    }
+
     use super::*;
 
     /// [#3824] ToUnicode 의 한컴 PUA 를 표준 코드포인트로 바꾸되 **길이를 보존**한다.
