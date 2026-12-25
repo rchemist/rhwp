@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use rhwp::model::control::Control;
 use rhwp::model::style::CenterLine;
+use rhwp::renderer::render_tree::{RenderNode, RenderNodeType};
 use rhwp::{parse_document, wasm_api::HwpDocument, DocumentCore};
 use serde_json::Value;
 
@@ -251,34 +252,55 @@ fn issue_1633_sample5_keeps_cellzone_and_cell_borderfills_separate() {
     }
 }
 
+fn start_cell_bbox(node: &RenderNode) -> Option<(f64, f64, f64, f64)> {
+    match &node.node_type {
+        RenderNodeType::TableCell(cell) if cell.row == 0 && cell.col == 0 => Some((
+            node.bbox.x,
+            node.bbox.y,
+            node.bbox.x + node.bbox.width,
+            node.bbox.y + node.bbox.height,
+        )),
+        _ => node.children.iter().find_map(start_cell_bbox),
+    }
+}
+
+/// 근거: 한/글 2024 인쇄본 `pdf/대각선샘플4-hwpx-2024.pdf` 1쪽은 전체 cellzone X 대각선
+/// 아래에 시작 셀 (0,0) 고유의 X 대각선을 함께 그린다.
 #[test]
-fn issue_1633_sample4_renders_cellzone_diagonal_without_cell_overlay() {
+fn issue_1633_sample4_renders_cellzone_diagonal_and_the_start_cells_own() {
     for sample in ["samples/대각선샘플4.hwpx", "samples/대각선샘플4.hwp"] {
         let core = DocumentCore::from_bytes(&read_sample(sample))
             .unwrap_or_else(|err| panic!("{sample}: {err}"));
         let svg = core
             .render_page_svg_native(0)
             .unwrap_or_else(|err| panic!("{sample} SVG 렌더 실패: {err}"));
-        let lines = rendered_lines(&svg);
-
+        let (zone, others): (Vec<_>, Vec<_>) = rendered_lines(&svg)
+            .into_iter()
+            .filter(|(x1, y1, x2, y2)| (x1 - x2).abs() > 1.0 && (y1 - y2).abs() > 1.0)
+            .partition(|(x1, y1, x2, y2)| (x1 - x2).abs() > 500.0 && (y1 - y2).abs() > 150.0);
         assert!(
-            lines
-                .iter()
-                .any(|(x1, y1, x2, y2)| { (x1 - x2).abs() > 500.0 && (y1 - y2).abs() > 150.0 }),
+            !zone.is_empty(),
             "{sample}: 전체 cellzone X 대각선이 렌더되지 않음"
         );
 
-        let short_cell_diagonals: Vec<_> = lines
-            .iter()
-            .filter(|(x1, y1, x2, y2)| {
-                let dx = (x1 - x2).abs();
-                let dy = (y1 - y2).abs();
-                (40.0..80.0).contains(&dx) && (10.0..25.0).contains(&dy)
-            })
-            .collect();
-        assert!(
-            short_cell_diagonals.is_empty(),
-            "{sample}: cellzone 대각선 위에 셀 고유 대각선이 중복 렌더됨: {short_cell_diagonals:?}"
+        let tree = core.build_page_render_tree(0).expect("render tree");
+        let (left, top, right, bottom) = start_cell_bbox(&tree.root).expect("셀 (0,0)");
+        let near = |a: f64, b: f64| (a - b).abs() < 1.5;
+        assert_eq!(others.len(), 2, "{sample}: {others:?}");
+        for (x1, y1, x2, y2) in &others {
+            assert!(
+                near(x1.min(*x2), left)
+                    && near(x1.max(*x2), right)
+                    && near(y1.min(*y2), top)
+                    && near(y1.max(*y2), bottom),
+                "{sample}: 셀 (0,0) 밖의 대각선 {others:?}"
+            );
+        }
+        let rising = |&(x1, y1, x2, y2): &(f64, f64, f64, f64)| (x2 - x1) * (y2 - y1) < 0.0;
+        assert_ne!(
+            rising(&others[0]),
+            rising(&others[1]),
+            "{sample}: {others:?}"
         );
     }
 }
