@@ -1763,11 +1763,39 @@ fn repeated_empty_tac_line_offset(
         return None;
     }
 
+    // 훨씬 낮은 빈 줄은 글자 크기의 구역·단 정의 줄이다. 개체를 담을 줄이 충분하면
+    // 그 줄은 건너뛴다(issue6928 머리 그림은 둘째 줄의 것).
+    let same_start =
+        |candidate: &&ComposedLine| candidate.runs.is_empty() && candidate.char_start == start;
+    let tallest = comp
+        .lines
+        .iter()
+        .filter(same_start)
+        .map(|candidate| candidate.line_height)
+        .max()
+        .unwrap_or(0);
+    let holds_object =
+        |candidate: &&ComposedLine| i64::from(candidate.line_height) * 4 >= i64::from(tallest);
+    let tac_count = tac_offsets_px
+        .iter()
+        .filter(|(pos, _, _)| *pos >= start && *pos < start + repeated_empty_line_count)
+        .count();
+    let holder_count = comp
+        .lines
+        .iter()
+        .filter(same_start)
+        .filter(holds_object)
+        .count();
+    let skip_guides = tac_count > 0 && holder_count >= tac_count;
+    if skip_guides && !holds_object(&line) && holder_count < repeated_empty_line_count {
+        return Some(Vec::new());
+    }
     let line_ordinal = comp
         .lines
         .iter()
         .take(line_idx)
-        .filter(|candidate| candidate.runs.is_empty() && candidate.char_start == start)
+        .filter(same_start)
+        .filter(|candidate| !skip_guides || holds_object(candidate))
         .count();
     let line_tac_sequence = tac_offsets_px
         .iter()
