@@ -14178,7 +14178,21 @@ impl LayoutEngine {
                     let host_text_follows_coanchored_square = para.controls.last().is_some_and(|control| {
                         matches!(control, Control::Table(table) if crate::renderer::float_placement::stored_coanchored_square_suffix(para, table))
                     });
+                    // 옆자리 없는 어울림 표가 쪽을 넘으면 host 글은 마지막 조각 뒤의 이 항목이 그린다.
+                    let host_text_follows_split_square =
+                        page_content.column_contents.iter().any(|column| {
+                            column.items.iter().any(|item| {
+                                matches!(item, PageItem::PartialTable {
+                                    para_index: owner, control_index, is_continuation: true, ..
+                                } if owner == para_index
+                                    && matches!(para.controls.get(*control_index), Some(Control::Table(table))
+                                        if crate::renderer::float_placement::full_width_square_float_precedes_host(
+                                            para, table,
+                                        )))
+                            })
+                        });
                     if is_wrap_host
+                        && !host_text_follows_split_square
                         && !explicit_stored_fragment
                         && !host_text_follows_table
                         && !host_text_follows_coanchored_square

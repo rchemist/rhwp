@@ -2857,10 +2857,12 @@ pub(crate) fn full_width_square_float_precedes_host(para: &Paragraph, table: &Ta
         && para.line_segs.first().is_some_and(|line| {
             line.tag & crate::model::paragraph::LineSeg::TAG_IMPLEMENTATION_PROPERTY == 0
                 && line.segment_width > 0
-                && i64::from(table.common.width)
-                    + i64::from(table.outer_margin_left)
-                    + i64::from(table.outer_margin_right)
-                    >= i64::from(line.segment_width)
+                // 옆에 남는 폭이 글자 하나 높이보다 좁으면 글이 들어갈 자리가 없다.
+                && i64::from(line.segment_width)
+                    - i64::from(table.common.width)
+                    - i64::from(table.outer_margin_left)
+                    - i64::from(table.outer_margin_right)
+                    < i64::from(line.line_height)
         })
 }
 

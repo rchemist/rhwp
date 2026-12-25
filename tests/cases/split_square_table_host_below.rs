@@ -55,3 +55,45 @@ fn first_fragment_starts_after_the_previous_paragraph() {
         "the host title belongs after the table"
     );
 }
+
+#[test]
+fn host_title_follows_the_last_fragment() {
+    let bytes = include_bytes!("../../samples/issue1891_external_bindata_link.hwpx");
+    let doc = DocumentCore::from_bytes(bytes).unwrap();
+    let tree = doc.build_page_render_tree(27).unwrap();
+    let mut nodes = vec![];
+    collect(&tree.root, &mut nodes);
+    let table = |paragraph| {
+        nodes
+            .iter()
+            .find(
+                |node| matches!(&node.node_type, Kind::Table(t) if t.para_index == Some(paragraph)),
+            )
+            .unwrap()
+            .bbox
+    };
+    let title = |paragraph| {
+        nodes.iter().find_map(|node| match &node.node_type {
+            Kind::TextRun(run)
+                if run.para_index == Some(paragraph)
+                    && run.cell_context.is_none()
+                    && !run.text.is_empty() =>
+            {
+                Some(node.bbox.y)
+            }
+            _ => None,
+        })
+    };
+    let (first, second) = (table(145), table(146));
+    let between = title(145).expect("the first table's host title is drawn");
+    assert!(
+        between >= first.y + first.height - 1.0 && between < second.y,
+        "title {between}, first table bottom {}, next table top {}",
+        first.y + first.height,
+        second.y
+    );
+    assert!(
+        title(146).is_none(),
+        "the next title belongs after its table"
+    );
+}
