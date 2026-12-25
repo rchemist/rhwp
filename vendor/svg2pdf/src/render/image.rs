@@ -27,8 +27,13 @@ pub fn render(
 
     // A raster that cannot be decoded is left out; the rest of the page is still
     // exported, as viewers do with a broken image.
-    let load_with_format =
-        |content, format| image::load_from_memory_with_format(content, format).ok();
+    let load_with_format = |content, format| {
+        image::load_from_memory_with_format(content, format)
+            .map_err(|error| {
+                eprintln!("경고: PDF 변환 중 디코드할 수 없는 그림을 건너뜁니다: {error}")
+            })
+            .ok()
+    };
 
     // Will return the name of the image (in the Resources dictionary) and the dimensions of the
     // actual image (i.e. the actual image size, not the size in the PDF, which will always be 1x1
