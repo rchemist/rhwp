@@ -5460,10 +5460,18 @@ impl LayoutEngine {
                 // 강제 줄바꿈인 경우만 인정한다.
                 // 그 저장 줄 번호는 줄 나눔이 직접 말한다(07362 356쪽: 앞 줄 lh 도 표 높이라
                 // 높이로 찾은 표 줄은 0 이 된다).
+                // 글 끝의 표도 저장 줄의 시작 위치가 그 표면 그 줄의 첫 요소다
+                // (issue7018 「마. …」: 글 11자 뒤 `textpos=11` 의 표 줄).
+                let starts_stored_line = para
+                    .char_offsets
+                    .last()
+                    .is_some_and(|&last| last + 1 == para.line_seg_text_start(table_seg_index));
                 let table_break_line = control_positions
                     .get(*ctrl_idx)
                     .filter(|&&position| {
-                        position > 0 && text_chars.get(position - 1) == Some(&'\n')
+                        position > 0
+                            && (text_chars.get(position - 1) == Some(&'\n')
+                                || (position == text_chars.len() && starts_stored_line))
                     })
                     .and_then(|&position| {
                         stored_line_breaks
