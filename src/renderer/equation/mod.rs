@@ -546,6 +546,22 @@ fn compute_paint_parts(equation: &crate::model::control::Equation, dpi: f64) -> 
     }
 }
 
+/// CASES 의 한 행이 EQALIGN 으로 다시 여러 줄인가.
+fn has_stacked_case_row(node: &ast::EqNode) -> bool {
+    fn contains_eqalign(node: &ast::EqNode) -> bool {
+        match node.ungrouped() {
+            ast::EqNode::EqAlign { .. } => true,
+            ast::EqNode::Row(items) => items.iter().any(contains_eqalign),
+            _ => false,
+        }
+    }
+    match node.ungrouped() {
+        ast::EqNode::Cases { rows } => rows.iter().any(contains_eqalign),
+        ast::EqNode::Row(items) => items.iter().any(has_stacked_case_row),
+        _ => false,
+    }
+}
+
 /// 줄이 소비한 수식 프레임에 공통 paint 원점을 연결한다.
 /// DYAD 글자 줄은 이미 배치한 예약 프레임 안의 자연 glyph 원점을 유지한다.
 pub(crate) fn layout_for_paint(
@@ -587,6 +603,11 @@ pub(crate) fn layout_for_paint(
         return result;
     }
     result.y = inline_baseline_px(equation, &result, dpi) / scale - result.baseline;
+    // EQALIGN 을 품은 CASES 가 저장 상자보다 크면 저장 기준선에 맞출 때 첫 행이 상자
+    // 위로 나간다. 한글은 상자 윗변부터 그린다(issue-505-equations).
+    if result.y < 0.0 && has_stacked_case_row(ast) {
+        result.y = 0.0;
+    }
     result
 }
 
