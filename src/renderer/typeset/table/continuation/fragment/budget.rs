@@ -316,7 +316,13 @@ impl TypesetEngine {
                             crate::model::table::TablePageBreak::RowBreak
                                 | crate::model::table::TablePageBreak::CellBreak
                         )
-                        && start_cut.iter().all(|&unit| unit == 0)
+                        // 어울림 다행 표는 칸 중간에서 이어져도 연다(task1745 2·3쪽).
+                        && (start_cut.iter().all(|&unit| unit == 0)
+                            || (table.row_count > 1
+                                && matches!(
+                                    table.common.text_wrap,
+                                    crate::model::shape::TextWrap::Square
+                                )))
                         && empty_square_outer_top.is_none()
                         && host_before_overhead < 0.5))
                 && !strict_following_plain_text_fit
