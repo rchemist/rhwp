@@ -10468,7 +10468,17 @@ impl LayoutEngine {
                 }
             }
             hcursor.stored_boundary_spacing_before = 0.0;
+            // 표 뒤에 저장된 호스트 글줄의 좌표는 첫 조각의 원점이 아니다.
+            let stored_host_follows_fragment = matches!(item,
+            PageItem::PartialTable { para_index, control_index, is_continuation: false, .. }
+                if paragraphs.get(*para_index).is_some_and(|para| {
+                    matches!(para.controls.get(*control_index), Some(Control::Table(table))
+                        if crate::renderer::float_placement::full_width_square_float_precedes_host(
+                            para, table,
+                        ))
+                }));
             if !shape_jumped
+                && !stored_host_follows_fragment
                 && !stored_picture_keeps_text_origin
                 && !session_fresh_partial_table
                 && !self.hidden_empty_paras.borrow().contains(&item_para)

@@ -2845,6 +2845,25 @@ pub(crate) fn stored_coanchored_square_suffix(para: &Paragraph, table: &Table) -
         && i64::from(signed_hwpunit(table.common.vertical_offset)) >= first_outer_height
 }
 
+/// 문단 원점에 놓인 어울림 표가 저장 글줄 폭을 다 차지하면 옆자리가 없어, 호스트 글은
+/// 표 뒤에 온다. 표가 쪽을 넘으면 저장 글줄은 마지막 조각이 놓인 쪽의 좌표다.
+pub(crate) fn full_width_square_float_precedes_host(para: &Paragraph, table: &Table) -> bool {
+    !table.common.treat_as_char
+        && table.common.text_wrap == TextWrap::Square
+        && table.common.vert_rel_to == VertRelTo::Para
+        && signed_hwpunit(table.common.vertical_offset) == 0
+        && table.layout_page_break() == TablePageBreak::RowBreak
+        && para_has_non_whitespace_text(para)
+        && para.line_segs.first().is_some_and(|line| {
+            line.tag & crate::model::paragraph::LineSeg::TAG_IMPLEMENTATION_PROPERTY == 0
+                && line.segment_width > 0
+                && i64::from(table.common.width)
+                    + i64::from(table.outer_margin_left)
+                    + i64::from(table.outer_margin_right)
+                    >= i64::from(line.segment_width)
+        })
+}
+
 /// The renderer defers visible TopAndBottom host text unless the saved lines
 /// independently place that text above the object. A Square host remains an
 /// opening text fragment. Reuse this ownership when converting a line origin
@@ -2855,6 +2874,7 @@ pub(crate) fn partial_table_defers_visible_host(
     control_index: usize,
 ) -> bool {
     stored_coanchored_square_suffix(para, table)
+        || full_width_square_float_precedes_host(para, table)
         || (!table.common.treat_as_char
             && is_para_topbottom_float(&table.common)
             && table.layout_page_break() == TablePageBreak::RowBreak
