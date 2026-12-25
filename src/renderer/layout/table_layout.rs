@@ -5221,11 +5221,20 @@ impl LayoutEngine {
                             zone.border_fill_id,
                         )
                     {
-                        mark_cellzone_diagonal_origin_coverage(
-                            &mut cellzone_diagonal_origin_covered,
+                        // 시작 칸이 영역과 다른 대각선을 따로 가지면 한글은 둘 다 그린다.
+                        if !table_grid_cell_has_own_diagonal(
+                            table,
+                            styles,
                             sr,
                             sc,
-                        );
+                            zone.border_fill_id,
+                        ) {
+                            mark_cellzone_diagonal_origin_coverage(
+                                &mut cellzone_diagonal_origin_covered,
+                                sr,
+                                sc,
+                            );
+                        }
                         cellzone_diagonal_nodes.extend(render_cell_diagonal(
                             tree, zone_bs, zone_x, zone_y, zone_w, zone_h,
                         ));
