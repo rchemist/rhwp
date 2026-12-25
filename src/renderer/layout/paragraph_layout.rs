@@ -4874,11 +4874,29 @@ impl LayoutEngine {
                 first_x: start_x,
                 continuation_x: continuation_line_start_x,
                 dpi: self.dpi,
-                tables: inline_tables
-                    .iter()
-                    .zip(table_declared_widths.iter().zip(&table_om_px))
-                    .map(|((index, _), (width, (left, right)))| (*index, width + left + right))
-                    .collect(),
+                right_margin,
+                tables: {
+                    let positions = para.control_text_positions();
+                    inline_tables
+                        .iter()
+                        .zip(table_declared_widths.iter().zip(&table_om_px))
+                        .filter_map(|((index, table), (width, (left, right)))| {
+                            let advance = width + left + right;
+                            let outer_width = hwpunit_to_px(table.common.width as i32, self.dpi)
+                                + hwpunit_to_px(
+                                    table.outer_margin_left as i32
+                                        + table.outer_margin_right as i32,
+                                    self.dpi,
+                                );
+                            Some(inline_text_advance::InlineTableSlot {
+                                control_index: *index,
+                                position: *positions.get(*index)?,
+                                advance,
+                                footprint: advance.max(outer_width),
+                            })
+                        })
+                        .collect()
+                },
             },
             |index, language| {
                 let utf16_pos = offsets[index];

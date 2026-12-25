@@ -10,13 +10,40 @@ pub(super) struct StoredLineFrame {
     pub first_x: f64,
     pub continuation_x: f64,
     pub dpi: f64,
-    /// 글자취급 표의 `(컨트롤 번호, 줄에서 차지하는 전진폭)`.
-    pub tables: Vec<(usize, f64)>,
+    /// 표를 다음 줄로 넘기는 판정이 쓰는 오른쪽 한계.
+    pub right_margin: f64,
+    pub tables: Vec<InlineTableSlot>,
+}
+
+/// 글줄 안에 놓이는 글자취급 표.
+pub(super) struct InlineTableSlot {
+    pub control_index: usize,
+    /// 표가 앞에 오는 글자 번호.
+    pub position: usize,
+    /// 표 뒤 펜의 전진폭.
+    pub advance: f64,
+    /// 줄 넘김 판정이 보는 폭.
+    pub footprint: f64,
+}
+
+impl InlineTableSlot {
+    /// 조판은 줄 경계에 놓인 표를 앞 줄 끝에 그린다. 강제 줄 나눔 뒤의 표만 다음 줄
+    /// 첫머리에 온다. 저장 줄의 컨트롤 소속이 아니라 이 규칙이 폭을 차지하는 줄이다.
+    fn is_drawn_on(&self, chars: &[char], start: usize, end: usize) -> bool {
+        let after_break = self.position > 0 && chars.get(self.position - 1) == Some(&'\n');
+        if after_break {
+            self.position == start
+        } else {
+            (start < self.position && self.position <= end) || (self.position == 0 && start == 0)
+        }
+    }
 }
 
 impl StoredLineFrame {
     fn is_table(&self, control_index: usize) -> bool {
-        self.tables.iter().any(|(index, _)| *index == control_index)
+        self.tables
+            .iter()
+            .any(|table| table.control_index == control_index)
     }
 }
 
@@ -150,14 +177,33 @@ impl InlineTextAdvance {
             } else {
                 frame.continuation_x
             };
-            let right = frame.column_x
+            let mut right = frame.column_x
                 + super::hwpunit_to_px(stored.column_start + stored.segment_width, frame.dpi);
-            let available = right - line_x;
-            let line_tables = frame.tables.iter().filter(|(index, _)| {
-                super::super::control_line_seg_index(para, *index) == Some(line_index)
-            });
+            let line_tables = frame
+                .tables
+                .iter()
+                .filter(|table| table.is_drawn_on(chars, start, end));
             let table_count = line_tables.clone().count();
-            let available = available - line_tables.map(|(_, width)| width).sum::<f64>();
+            let mut reserved = 0.0;
+            if table_count > 0 {
+                let visible_end = chars[start..end]
+                    .iter()
+                    .rposition(|ch| *ch != ' ')
+                    .map_or(start, |index| start + index + 1);
+                // 표 앞의 공백은 배분 계획에서 줄 끝 공백이 되어 표를 여백 밖으로 민다.
+                if line_tables
+                    .clone()
+                    .any(|table| table.position > visible_end)
+                {
+                    continue;
+                }
+                right = right.min(frame.right_margin);
+                reserved = line_tables.clone().map(|table| table.advance).sum::<f64>()
+                    + line_tables
+                        .map(|table| table.footprint - table.advance)
+                        .fold(0.0, f64::max);
+            }
+            let available = right - line_x - reserved;
             // 표가 든 줄은 남는 폭만 늘린다. 넘치는 줄의 글자를 표 때문에 압축하지 않는다.
             if available <= 0.0 || (table_count > 0 && self.width(start, end) >= available) {
                 continue;
