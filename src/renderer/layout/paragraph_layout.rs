@@ -11191,8 +11191,13 @@ impl LayoutEngine {
                                 let seg_style =
                                     text_style.for_source_text_fragment(seg_start, &run_chars);
                                 let seg_display = run.display_for_model_range(seg_start, rel_pos);
+                                // 그리는 대체 글리프가 아니라 원본 문자의 전진 폭으로 잰다.
                                 let seg_w = estimate_text_width_exact(
-                                    seg_display.as_deref().unwrap_or(&seg_text),
+                                    crate::renderer::composer::display_projection_metric_text(
+                                        &seg_text,
+                                        seg_display.as_deref().unwrap_or(&seg_text),
+                                        run.literal_soft_hyphen,
+                                    ),
                                     &seg_style,
                                 );
                                 let (seg_w, seg_layout_positions) =
@@ -11313,8 +11318,13 @@ impl LayoutEngine {
                                 text_style.for_source_text_fragment(seg_start, &run_chars);
                             let seg_display =
                                 run.display_for_model_range(seg_start, run_chars.len());
+                            // 그리는 대체 글리프가 아니라 원본 문자의 전진 폭으로 잰다.
                             let seg_w = estimate_text_width_exact(
-                                seg_display.as_deref().unwrap_or(&seg_text),
+                                crate::renderer::composer::display_projection_metric_text(
+                                    &seg_text,
+                                    seg_display.as_deref().unwrap_or(&seg_text),
+                                    run.literal_soft_hyphen,
+                                ),
                                 &seg_style,
                             );
                             let trailing_space_count = line_trailing_space_by_run[run_idx]
@@ -11488,8 +11498,13 @@ impl LayoutEngine {
                         }
                         // [#7254] 조각 폭도 반올림하지 않는다 — 조각 경계마다 반올림하면 누적된다.
                         let seg_display = run.display_for_model_range(seg_start, tac_rel);
+                        // 그리는 대체 글리프가 아니라 원본 문자의 전진 폭으로 잰다.
                         let seg_w = estimate_text_width_exact(
-                            seg_display.as_deref().unwrap_or(&seg_text),
+                            crate::renderer::composer::display_projection_metric_text(
+                                &seg_text,
+                                seg_display.as_deref().unwrap_or(&seg_text),
+                                run.literal_soft_hyphen,
+                            ),
                             &seg_style,
                         );
                         let (seg_w, seg_layout_positions) = emitted_run_layout_positions(
