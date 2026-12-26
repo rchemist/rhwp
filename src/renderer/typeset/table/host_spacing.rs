@@ -234,8 +234,18 @@ pub(super) fn resolve(
     let reflow_host_tail = crate::renderer::reflow_float_host_line::trailing_advance(
         para, table, composed, styles, dpi,
     );
+    // 쌓인 표 사이에는 호스트 줄간격이 아니라 다음 표의 바깥 위 여백이 온다.
+    let stacked_next_outer_top = (is_visible_host_float
+        && !is_tac
+        && (profile().hwp5_stored_pagination_layout() || profile().hwpx_stored_layout())
+        && !profile().session_edited())
+    .then(|| crate::renderer::float_placement::stacked_next_outer_top_hu(para, ctrl_idx))
+    .flatten()
+    .map(|top| hwpunit_to_px(i32::from(top), dpi));
     let host_line_spacing = if let Some(advance) = reflow_host_tail {
         advance
+    } else if let Some(next_top) = stacked_next_outer_top {
+        next_top
     } else if suppress_empty_anchor_spacing
         || absolute_table_with_post_text
         || has_following_host_float

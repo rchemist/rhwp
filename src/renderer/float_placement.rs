@@ -33,6 +33,38 @@ pub(in crate::renderer) use stored_column_spacing::source_line_position;
 pub(crate) use stored_column_spacing::stored_column_top_spacing_before;
 pub use stored_column_spacing::StoredColumnTopSpacing;
 
+/// 저장 한 줄 호스트에 세로 오프셋 없이(또는 위로) 자리차지 표가 이어 쌓일 때
+/// 다음 표의 바깥 위 여백. 표와 표 사이에는 호스트 줄간격이 아니라 이 여백이 오고
+/// 줄간격은 마지막 표 뒤에서만 쓴다(한/글 2020 Print:
+/// samples/issue6312/tab_host_own_line.hwpx 1쪽). 조판과 배치가 같은 값을 쓴다.
+pub(crate) fn stacked_next_outer_top_hu(
+    para: &Paragraph,
+    control_index: usize,
+) -> Option<crate::model::HwpUnit16> {
+    let stacks = |control: &Control| match control {
+        Control::Table(table) => {
+            !table.common.treat_as_char
+                && is_para_topbottom_float(&table.common)
+                && matches!(
+                    table.common.vert_rel_to,
+                    crate::model::shape::VertRelTo::Para
+                )
+                && signed_hwpunit(table.common.vertical_offset) <= 0
+        }
+        _ => false,
+    };
+    if para.line_segs.len() != 1 || !para.controls.get(control_index).is_some_and(stacks) {
+        return None;
+    }
+    para.controls
+        .iter()
+        .skip(control_index + 1)
+        .find_map(|control| match control {
+            Control::Table(next) if stacks(control) => Some(next.outer_margin_top),
+            _ => None,
+        })
+}
+
 mod stored_picture_stack;
 pub(crate) use stored_picture_stack::{
     picture_after_opening_stack, stored_picture_stack_before_host,
