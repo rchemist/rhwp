@@ -36,11 +36,19 @@ pub use stored_column_spacing::StoredColumnTopSpacing;
 /// 저장 한 줄 호스트에 세로 오프셋 없이(또는 위로) 자리차지 표가 이어 쌓일 때
 /// 다음 표의 바깥 위 여백. 표와 표 사이에는 호스트 줄간격이 아니라 이 여백이 오고
 /// 줄간격은 마지막 표 뒤에서만 쓴다(한/글 2020 Print:
-/// samples/issue6312/tab_host_own_line.hwpx 1쪽). 조판과 배치가 같은 값을 쓴다.
+/// samples/issue6312/tab_host_own_line.hwpx 1쪽). 조판과 배치가 이 판정 하나를 쓴다.
+/// 글 있는 호스트의 편집하지 않은 저장 HWPX 배치에만 해당한다.
 pub(crate) fn stacked_next_outer_top_hu(
     para: &Paragraph,
     control_index: usize,
+    profile: crate::model::provenance::LayoutCompatibilityProfile,
 ) -> Option<crate::model::HwpUnit16> {
+    if !profile.hwpx_stored_layout()
+        || profile.session_edited()
+        || !crate::renderer::layout::para_has_non_whitespace_text(para)
+    {
+        return None;
+    }
     let stacks = |control: &Control| match control {
         Control::Table(table) => {
             !table.common.treat_as_char

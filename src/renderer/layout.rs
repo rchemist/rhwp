@@ -16360,15 +16360,11 @@ impl LayoutEngine {
                             has_following_non_positive_visible_float(para, control_index);
                         let inter_float_gap = if following_non_positive {
                             // 쌓인 표 사이는 조판과 같이 다음 표의 바깥 위 여백이다.
-                            (para_has_non_whitespace_text(para)
-                                && !self.profile.get().session_edited())
-                            .then(|| {
-                                crate::renderer::float_placement::stacked_next_outer_top_hu(
-                                    para,
-                                    control_index,
-                                )
-                            })
-                            .flatten()
+                            crate::renderer::float_placement::stacked_next_outer_top_hu(
+                                para,
+                                control_index,
+                                self.profile.get(),
+                            )
                             .map_or_else(
                                 || para_line_spacing_px(para, self.dpi),
                                 |top| hwpunit_to_px(i32::from(top), self.dpi),

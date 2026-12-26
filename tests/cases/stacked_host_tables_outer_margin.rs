@@ -77,4 +77,30 @@ fn stacked_tables_keep_the_two_outer_margins_between_them() {
         (gap - f64::from(2 * MARGIN) / 75.0).abs() < 0.5,
         "gap {gap}"
     );
+
+    // 표 뒤 호스트 글줄은 마지막 표의 바깥 아래 여백 아래에서 시작한다.
+    let page = doc.build_page_render_tree(0).expect("page");
+    let line = line_top(&page.root, "줄").expect("host line");
+    let expected = found[1].y + found[1].height + f64::from(MARGIN) / 75.0;
+    assert!(
+        (line - expected).abs() < 0.5,
+        "line {line}, expected {expected}"
+    );
+}
+
+fn line_top(node: &RenderNode, needle: &str) -> Option<f64> {
+    // 표 칸 안의 글줄은 건너뛴다.
+    if matches!(node.node_type, Kind::Table(_)) {
+        return None;
+    }
+    if matches!(node.node_type, Kind::TextLine(_))
+        && node.children.iter().any(
+            |child| matches!(&child.node_type, Kind::TextRun(run) if run.text.contains(needle)),
+        )
+    {
+        return Some(node.bbox.y);
+    }
+    node.children
+        .iter()
+        .find_map(|child| line_top(child, needle))
 }
