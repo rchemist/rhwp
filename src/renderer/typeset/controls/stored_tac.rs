@@ -927,7 +927,9 @@ pub(super) fn prepare(
                         !crate::renderer::typeset::is_synthetic_line_seg(last)
                             && last.vertical_pos >= 0
                             && last.line_height > 0
-                            && last.line_spacing >= 0
+                            // 100% 미만 줄간격은 음수여도 다음 줄이 앞으로 가면 사다리가 이어진다.
+                            && (last.line_spacing >= 0
+                                || last.line_height + last.line_spacing > 0)
                             && last
                                 .vertical_pos
                                 .checked_add(last.line_height)
