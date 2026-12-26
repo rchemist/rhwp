@@ -1,5 +1,8 @@
 //! 블록 표의 통째 배치·분할 준비·이어받기 호출 경로.
 
+use crate::renderer::hwpunit_to_px;
+use crate::renderer::pagination::PageItem;
+use crate::renderer::stored_float_anchor::stored_single_cell_first_frame_height_hu;
 use crate::renderer::typeset::{
     is_para_topbottom_float, is_synthetic_line_seg, para_has_visible_text,
 };
@@ -131,6 +134,7 @@ impl TypesetEngine {
             *self.table_call.borrow_mut() = Some(TableCall::Suspended(Box::new(block)));
             return;
         }
+        self.append_stored_empty_tail_box(st, para_idx, ctrl_idx, para, table, paragraphs_all);
 
         if let Some(started) = issue2424_started {
             eprintln!(
@@ -143,6 +147,72 @@ impl TypesetEngine {
                 st.pages.len().saturating_sub(issue2424_pages_before),
             );
         }
+    }
+
+    /// 1×1 RowBreak 표의 저장 개체 높이가 첫 조각이고, 다음 문단의 저장 위치가
+    /// `셀 높이 - 개체 높이 + 바깥 위아래 여백` 인 새 쪽이면, 내용이 첫 조각에서
+    /// 끝났어도 한/글은 남은 높이의 빈 칸 상자를 다음 쪽 머리에 그린다.
+    /// HWP5 저장 배치는 분할 경로가 같은 잔여를 이미 소유한다.
+    fn append_stored_empty_tail_box(
+        &self,
+        st: &mut TypesetState,
+        para_idx: usize,
+        ctrl_idx: usize,
+        para: &Paragraph,
+        table: &crate::model::table::Table,
+        paragraphs_all: &[Paragraph],
+    ) {
+        let placed_whole = matches!(
+            st.current_items.last(),
+            Some(PageItem::Table { para_index, control_index })
+                if *para_index == para_idx && *control_index == ctrl_idx
+        );
+        if !placed_whole
+            || st.col_count != 1
+            || !st.profile.hwpx_stored_layout()
+            || st.profile.hwp5_stored_pagination_layout()
+            || st.profile.session_edited()
+            || self.render_normalization.table_text_reflowed(table)
+            || stored_single_cell_first_frame_height_hu(
+                para,
+                paragraphs_all.get(para_idx + 1),
+                table,
+            )
+            .is_none()
+        {
+            return;
+        }
+        let cell = &table.cells[0];
+        let tail = hwpunit_to_px((cell.height - table.common.height) as i32, self.dpi);
+        let margins = hwpunit_to_px(
+            i32::from(table.outer_margin_top) + i32::from(table.outer_margin_bottom),
+            self.dpi,
+        );
+        // 첫 조각이 셀의 모든 저장 줄을 소비했으므로 이어받는 상자에는 내용이 없다.
+        let consumed: usize = cell.paragraphs.iter().map(|p| p.line_segs.len()).sum();
+        st.advance_column_or_new_page();
+        st.append_item(PageItem::PartialTable {
+            para_index: para_idx,
+            control_index: ctrl_idx,
+            start_row: 0,
+            end_row: 1,
+            is_continuation: true,
+            start_cut: vec![consumed],
+            end_cut: Vec::new(),
+            is_block_split: false,
+            start_cut_is_block: false,
+            row_cursor_is_nested: false,
+            end_row_height_override: None,
+            start_row_height_override: Some(tail),
+            remaining_child_row: None,
+            straddle_row_relief: Vec::new(),
+            straddle_page_bands: Vec::new(),
+            fragment_row_heights: None,
+            fragment_block_frames: Vec::new(),
+            nested_row_trims: None,
+            end_row_owns_stored_frame: false,
+        });
+        st.advance_flow_by(tail + margins);
     }
 
     #[allow(clippy::too_many_arguments)]
