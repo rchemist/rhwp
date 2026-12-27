@@ -130,6 +130,42 @@ impl DocumentOpenDecompressionPolicy {
 /// crypto helper에 명시적으로 전달하는 parser 소유 정책이다.
 const MAX_PASSWORD_PROTECTED_BIN_DATA_OUTPUT_BYTES: usize = 512 * 1024 * 1024;
 
+/// BinData를 지연 로딩하지 못하고 문서를 여는 자리에서 모두 푸는 경로의 출력 예산.
+///
+/// 지연 로딩은 쓰는 쪽이 항목마다 상한을 넘기지만, lenient CFB와 리졸버 생성 실패
+/// 경로는 항목을 한꺼번에 상주시키므로 항목별 상한과 합계를 여기서 함께 제한한다.
+struct EagerBinDataBudget {
+    max_item_bytes: usize,
+    remaining: usize,
+}
+
+impl EagerBinDataBudget {
+    const DEFAULT: Self = Self {
+        max_item_bytes: crate::model::bin_data::MAX_BIN_DATA_BYTES,
+        remaining: 512 * 1024 * 1024,
+    };
+
+    /// 비암호 BinData를 푼다. 압축이 아니면 원본을 그대로 쓴다. 상한을 넘으면 빈 값을
+    /// 돌려준다. 항목을 빼면 순번으로 찾는 뒤 그림이 어긋나므로 자리는 남긴다.
+    fn decode(&mut self, name: &str, data: Vec<u8>) -> Vec<u8> {
+        let limit = self.max_item_bytes.min(self.remaining);
+        let bytes = match cfb_reader::decompress_stream_limited(&data, limit) {
+            Ok(bytes) => bytes,
+            Err(cfb_reader::CfbError::LimitExceeded(_)) => Vec::new(),
+            Err(_) if data.len() > limit => Vec::new(),
+            Err(_) => data,
+        };
+        if bytes.is_empty() {
+            eprintln!(
+                "경고: BinData '{}' 비었거나 상한({}바이트) 초과",
+                name, limit
+            );
+        }
+        self.remaining -= bytes.len();
+        bytes
+    }
+}
+
 #[cfg(test)]
 thread_local! {
     /// E2E 회귀에서 공개 문서 열기 API를 작은 예산으로 실행하는 scoped test seam.
@@ -1209,6 +1245,7 @@ fn parse_hwp_with_lenient(
         encrypted,
         compressed,
         password,
+        EagerBinDataBudget::DEFAULT,
     );
 
     let mut extra_streams = Vec::new();
@@ -1323,6 +1360,7 @@ fn load_bin_data_content_lenient(
     encrypted: bool,
     compressed: bool,
     password: Option<&[u8]>,
+    mut budget: EagerBinDataBudget,
 ) -> Vec<BinDataContent> {
     use crate::model::bin_data::BinDataType;
 
@@ -1356,9 +1394,12 @@ fn load_bin_data_content_lenient(
                         &data,
                         pwd,
                         stream_compressed,
-                        MAX_PASSWORD_PROTECTED_BIN_DATA_OUTPUT_BYTES,
+                        MAX_PASSWORD_PROTECTED_BIN_DATA_OUTPUT_BYTES.min(budget.remaining),
                     ) {
-                        Ok(d) => d,
+                        Ok(d) => {
+                            budget.remaining -= d.len();
+                            d
+                        }
                         Err(e) => {
                             eprintln!(
                                 "경고: BinData '{}' 복호화 실패 (lenient): {}",
@@ -1368,10 +1409,7 @@ fn load_bin_data_content_lenient(
                         }
                     }
                 } else {
-                    match cfb_reader::decompress_stream(&data) {
-                        Ok(d) => d,
-                        Err(_) => data,
-                    }
+                    budget.decode(&storage_name, data)
                 };
 
                 // Task #195 단계 6: OLE Storage는 CFB 매직 바로 앞의 4-byte size prefix 스킵
@@ -2279,6 +2317,7 @@ fn load_bin_data_content(
             }
         };
 
+    let mut budget = EagerBinDataBudget::DEFAULT;
     let mut contents = Vec::new();
 
     for bd in bin_data_list.iter() {
@@ -2334,9 +2373,12 @@ fn load_bin_data_content(
                         &data,
                         pwd,
                         stream_compressed,
-                        MAX_PASSWORD_PROTECTED_BIN_DATA_OUTPUT_BYTES,
+                        MAX_PASSWORD_PROTECTED_BIN_DATA_OUTPUT_BYTES.min(budget.remaining),
                     ) {
-                        Ok(d) => d,
+                        Ok(d) => {
+                            budget.remaining -= d.len();
+                            d
+                        }
                         Err(e) => {
                             eprintln!(
                                 "경고: BinData '{}' 복호화 실패 (비밀번호 불일치?): {}",
@@ -2346,10 +2388,7 @@ fn load_bin_data_content(
                         }
                     }
                 } else {
-                    match cfb_reader::decompress_stream(&data) {
-                        Ok(d) => d,
-                        Err(_) => data, // 압축 해제 실패 시 원본 사용 (비압축 데이터)
-                    }
+                    budget.decode(&storage_name, data)
                 };
 
                 // Task #195 단계 6: OLE Storage는 해제 후 선두 4바이트 size prefix를 스킵하여
@@ -3247,6 +3286,52 @@ mod tests {
             "test header must retain a usable lenient CFB path"
         );
         corrupted
+    }
+
+    /// lenient 경로는 그림을 여는 자리에서 모두 풀므로 항목별 상한과 합계를 지켜야 한다.
+    /// 넘친 항목은 빈 값이 되고 자리는 남아 뒤 그림의 순번이 어긋나지 않는다.
+    #[test]
+    fn lenient_bin_data_respects_item_and_total_limits() {
+        let source = std::fs::read("samples/pic-in-head-01.hwp").expect("sample 존재");
+        let list = parse_document(&source).unwrap().doc_info.bin_data_list;
+        let item = list
+            .iter()
+            .find(|b| b.data_type == crate::model::bin_data::BinDataType::Embedding)
+            .expect("그림이 든 sample");
+        let path = format!(
+            "/BinData/BIN{:04X}.{}",
+            item.storage_id,
+            item.extension.as_deref().unwrap()
+        );
+        const SIZE: usize = 4096;
+        let mutated = force_lenient_cfb_fallback(&replace_raw_stream(
+            &source,
+            &path,
+            &raw_deflate(&vec![7; SIZE]),
+        ));
+        let lenient = cfb_reader::LenientCfbReader::open(&mutated).unwrap();
+        // 같은 항목 셋으로 합계 상한을 본다.
+        let items = vec![item.clone(), item.clone(), item.clone()];
+        let sizes = |max_item_bytes, remaining| -> Vec<usize> {
+            load_bin_data_content_lenient(
+                &lenient,
+                &items,
+                false,
+                true,
+                None,
+                EagerBinDataBudget {
+                    max_item_bytes,
+                    remaining,
+                },
+            )
+            .iter()
+            .map(|content| content.data.load().len())
+            .collect()
+        };
+
+        assert_eq!(sizes(SIZE, SIZE * 3), [SIZE, SIZE, SIZE]);
+        assert_eq!(sizes(SIZE - 1, SIZE * 3), [0, 0, 0]);
+        assert_eq!(sizes(SIZE, SIZE * 2), [SIZE, SIZE, 0]);
     }
 
     /// 공개 `parse_hwp` 진입점이 low-level CFB 기본값이 아니라 문서 열기 정책을
